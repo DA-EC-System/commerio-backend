@@ -20,6 +20,7 @@ const KEEP = new Set([
   'channel.marketplaces',
   'channel.platform_categories',
   'channel.platform_category_attributes',
+  'channel.platform_category_group_maps', // gợi ý danh mục chuẩn theo category sàn, chỉ migration ghi (#569)
   'core.permissions',
   'core.role_permissions', // dòng của vai công ty tự tạo đi theo ON DELETE CASCADE khi xoá vai
 ]);
