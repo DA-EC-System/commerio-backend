@@ -34,9 +34,10 @@ beforeAll(async () => {
 });
 
 describe('danh sách tồn', () => {
-  it('dòng có tồn thực, đang giữ, khả dụng, chờ xử lý; CEO thấy giá vốn, Admin và Kho nhận null', async () => {
+  it('dòng có tồn thực, đang giữ, khả dụng, chờ xử lý; CEO và Kho thấy giá vốn (Documents/21 K3), Admin nhận null', async () => {
     const c = await createCompany();
     const kho = (await addMember(c.companyId, 'warehouse')).token;
+    const admin = (await addMember(c.companyId, 'admin')).token;
     const { variantId: v } = await createVariant(c.companyId);
     await receive(c.companyId, v, 20, 100000);
     await setBuckets(c.companyId, v, { reserved: 6, quarantine: 3 });
@@ -56,8 +57,10 @@ describe('danh sách tồn', () => {
       }),
     ]);
     const byKho = (await inv(kho).get('/stock')).body;
-    expect(byKho.items[0]).toMatchObject({ avgCost: null, stockValue: null });
-    expect(byKho.summary).toMatchObject({ totalValue: null, quarantineCount: 1, negativeCount: 0 });
+    expect(byKho.items[0]).toMatchObject({ avgCost: 100000, stockValue: 2000000 });
+    const byAdmin = (await inv(admin).get('/stock')).body;
+    expect(byAdmin.items[0]).toMatchObject({ avgCost: null, stockValue: null });
+    expect(byAdmin.summary).toMatchObject({ totalValue: null, quarantineCount: 1, negativeCount: 0 });
   });
 
   it('giá vốn lưu 100000.40, API trả 100000, giá trị tồn 5 × 100000.40 = 500002', async () => {
@@ -197,9 +200,10 @@ describe('danh sách tồn', () => {
 });
 
 describe('chi tiết tồn', () => {
-  it('thẻ kho mới nhất trước, kèm ngăn, chứng từ gốc, người làm; Kho không thấy giá', async () => {
+  it('thẻ kho mới nhất trước, kèm ngăn, chứng từ gốc, người làm; Kho thấy giá, Admin không thấy', async () => {
     const c = await createCompany();
     const kho = (await addMember(c.companyId, 'warehouse')).token;
+    const admin = (await addMember(c.companyId, 'admin')).token;
     const { variantId: v } = await createVariant(c.companyId);
     const { rows } = await testPool().query<{ account_id: string }>(
       'select account_id from core.memberships where company_id = $1 limit 1',
@@ -224,8 +228,10 @@ describe('chi tiết tồn', () => {
     });
     expect(res.body.moves[1]).toMatchObject({ onHandAfter: 3, doneBy: expect.any(String) });
     const byKho = await inv(kho).get(`/stock/${v}`);
-    expect(byKho.body.moves[0].unitCost).toBeNull();
-    expect(byKho.body.level.avgCost).toBeNull();
+    expect([byKho.body.moves[0].unitCost, byKho.body.level.avgCost]).toEqual([1000, 1000]);
+    const byAdmin = await inv(admin).get(`/stock/${v}`);
+    expect(byAdmin.body.moves[0].unitCost).toBeNull();
+    expect(byAdmin.body.level.avgCost).toBeNull();
   });
 
   /** Thẻ kho của SKU trên một phiếu kho đã ghi sổ, chèn bằng role chủ bảng (luồng lập phiếu làm ở #266, B3). */
