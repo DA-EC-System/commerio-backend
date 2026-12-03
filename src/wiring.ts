@@ -23,6 +23,7 @@ import {
   marketplaceSplitAttributes,
   marketplaceSplitLevel,
   marketplaceSplitOrder,
+  listMarketplaces,
   knownPlatformCategories,
   remoteStockByVariant,
   returnPoliciesOf,
@@ -34,7 +35,7 @@ import {
   skuMappingOf,
 } from './modules/channel/index.ts';
 import { type IdentityContext, loadCompanyAccess, type PlatformContext } from './modules/core/index.ts';
-import { type FinanceContext, paymentStatusesOf } from './modules/finance/index.ts';
+import { createFeeTemplate, type FinanceContext, listPlatformFeeTemplates, paymentStatusesOf, updateFeeTemplate } from './modules/finance/index.ts';
 import { hasAssistantData } from './modules/insight/index.ts';
 import { type FulfillmentContext, orderArchiveBlockers, orderInUse, type SalesContext, soldQtyOf } from './modules/order/index.ts';
 import { type CatalogContext, hasPurchasingData, type InventoryContext, seedCompanyDefaults } from './modules/product/index.ts';
@@ -46,7 +47,7 @@ export type AppContext = ModuleContext &
   Required<Pick<FinanceContext, 'shopsOf' | 'settlementSource' | 'knownPlatformCategories' | 'feeCategoryPathsOf'>> &
   Required<Pick<SalesContext, 'shopsOf' | 'marketplaceOrders' | 'marketplaceReturns' | 'paymentStatusOf' | 'returnPoliciesOf'>> &
   Required<Pick<FulfillmentContext, 'shopsOf' | 'stockHoldOf' | 'marketplacePackages' | 'skuMappingOf'>> &
-  Required<Pick<PlatformContext, 'moduleData'>> &
+  Required<Pick<PlatformContext, 'moduleData' | 'feeTemplates'>> &
   Required<Pick<IdentityContext, 'seedCompanyDefaults'>> & { soldQtyOf: typeof soldQtyOf } &
   Required<Pick<CatalogContext, 'orderArchiveBlockers' | 'listingArchiveBlockers' | 'listingPresenceOf' | 'channelCoverageOf' | 'orderInUse' | 'listingInUse'>> &
   Required<Pick<InventoryContext, 'platformStockOf'>>;
@@ -75,6 +76,13 @@ export function createModuleContext(): AppContext {
     paymentStatusOf: paymentStatusesOf,
     // #236: sales (lớp dưới) tính hạn trả theo cấu hình gian hàng của channel.
     returnPoliciesOf,
+    // Biểu phí mẫu (Documents/21 §21.6): route quản trị nền tảng (core) gọi finance; finance kiểm mã sàn qua channel.
+    feeTemplates: {
+      list: listPlatformFeeTemplates,
+      create: (actorId, body) =>
+        createFeeTemplate(actorId, body, { marketplaceExists: async (code) => (await listMarketplaces()).some((m) => m.code === code) }),
+      update: updateFeeTemplate,
+    },
     // Phí sàn theo category (Documents/21 §21.4): finance kiểm category của `categoryRates` trong cây của channel.
     knownPlatformCategories,
     // Phí ước tính ghi sổ khi kiện giao, hồi tố chọn hoa hồng theo category của SKU như bộ lọc giá (Documents/21 §21.4).
