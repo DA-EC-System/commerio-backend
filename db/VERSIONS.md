@@ -3,21 +3,28 @@
 <!-- Sinh tự động bởi `npm run db:docs` từ db/migrations. Không sửa tay. -->
 
 `V<n>` là migration thứ n trong `db/migrations/meta/_journal.json`. Số không đổi sau khi merge vào `main`; migration của nhánh chưa merge mang số tạm, `npm run db:regen` có thể đẩy số lên.
-Mới nhất: **V160**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+Mới nhất: **V161**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
 
-## V160 · 25/11/2026 · bieu-phi-mau-quyen-du-lieu
+## V161 · 03/12/2026 · bieu-phi-mau-quyen-du-lieu
 
-`db/migrations/20261125045629_bieu-phi-mau-quyen-du-lieu.sql` · viết tay
+`db/migrations/20261203110559_bieu-phi-mau-quyen-du-lieu.sql` · viết tay
 
 - viết tay: quyền, dữ liệu
 - Biểu phí mẫu của nền tảng (Documents/21 §21.6): commerio_app chỉ đọc (ghi bằng role chủ bảng ở route quản trị nền tảng), dữ liệu TikTok ban đầu.
 
-## V159 · 25/11/2026 · bieu-phi-mau
+## V160 · 03/12/2026 · bieu-phi-mau
 
-`db/migrations/20261125045626_bieu-phi-mau.sql` · sinh từ schema
+`db/migrations/20261203110556_bieu-phi-mau.sql` · sinh từ schema
 
 - + bảng `finance.fee_templates`
 - `finance.config_versions`: + cột `source_template_id`, `source_template_version`; + khoá ngoại `config_versions_source_template_id_fee_templates_id_fk`; + check `config_versions_source_template`
+
+## V159 · 25/11/2026 · doi-ghep-da-dung
+
+`db/migrations/20261125045631_doi-ghep-da-dung.sql` · sinh từ schema
+
+- `order.package_lines`: + cột `remap_pending`; + check `package_lines_remap_pending`
+- enum `order.open_purpose`: + `remap`
 
 ## V158 · 24/11/2026 · can-nang-kich-thuoc-tran
 

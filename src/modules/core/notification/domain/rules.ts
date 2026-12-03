@@ -7,8 +7,8 @@ import type { EventEnvelope, EventPayload, EventType } from '../../platform/inde
 const dong = (amount: string) => new Decimal(amount).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
 
 interface Rule<T extends EventType> {
-  /** Có một trong các quyền này thì nhận. */
-  readonly permissions: readonly string[];
+  /** Có một trong các quyền này thì nhận; `member`: mọi thành viên của công ty (việc của cả công ty, vd hoàn tất thiết lập). */
+  readonly permissions: readonly string[] | 'member';
   /** Chỉ các trường này đi xuống trình duyệt; trường khác của sự kiện không lộ ra. */
   readonly fields: (payload: EventPayload<T>) => Record<string, unknown>;
 }
@@ -64,6 +64,11 @@ const RULES: { readonly [T in EventType]?: Rule<T> } = {
     permissions: ['purchasing.request.approve'],
     fields: ({ requestId, number }) => ({ requestId, number }),
   },
+  // Mọi thành viên đọc `GET /onboarding` (dải "Công ty đang thiết lập" ở mọi màn), nên mọi thành viên nhận
+  'platform.onboarding_completed': {
+    permissions: 'member',
+    fields: ({ completedAt }) => ({ completedAt }),
+  },
 };
 
 /** Các loại sự kiện realtime nghe. */
@@ -76,7 +81,9 @@ export function effectivePermissions(access: CompanyAccess): ReadonlySet<string>
 }
 
 export function canReceive(permissions: ReadonlySet<string>, type: EventType): boolean {
-  return RULES[type]?.permissions.some((p) => permissions.has(p)) ?? false;
+  const rule = RULES[type];
+  if (!rule) return false;
+  return rule.permissions === 'member' || rule.permissions.some((p) => permissions.has(p));
 }
 
 /** Thân `data` của một message SSE. Không có `companyId`, `aggregateId` (bên phát có thể đặt là mã giao dịch). */

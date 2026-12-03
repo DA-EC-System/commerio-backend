@@ -24,11 +24,15 @@ import {
   marketplaceSplitLevel,
   marketplaceSplitOrder,
   listMarketplaces,
+  knownPlatformCategories,
   remoteStockByVariant,
   returnPoliciesOf,
+  settlementFeeSamples,
   settlementPayouts,
   settlementTransactions,
   shopsToSettle,
+  variantCategoryPaths,
+  skuMappingOf,
 } from './modules/channel/index.ts';
 import { type IdentityContext, loadCompanyAccess, type PlatformContext } from './modules/core/index.ts';
 import { createFeeTemplate, type FinanceContext, listPlatformFeeTemplates, paymentStatusesOf, updateFeeTemplate } from './modules/finance/index.ts';
@@ -40,9 +44,9 @@ import type { ModuleContext } from './shared/module.ts';
 
 /** Đủ mọi trường mà các module khai trong kiểu `ctx` của mình; quên tiêm một hàm là lỗi kiểu ở đây. */
 export type AppContext = ModuleContext &
-  Required<Pick<FinanceContext, 'shopsOf' | 'settlementSource'>> &
+  Required<Pick<FinanceContext, 'shopsOf' | 'settlementSource' | 'knownPlatformCategories' | 'feeCategoryPathsOf'>> &
   Required<Pick<SalesContext, 'shopsOf' | 'marketplaceOrders' | 'marketplaceReturns' | 'paymentStatusOf' | 'returnPoliciesOf'>> &
-  Required<Pick<FulfillmentContext, 'shopsOf' | 'stockHoldOf' | 'marketplacePackages'>> &
+  Required<Pick<FulfillmentContext, 'shopsOf' | 'stockHoldOf' | 'marketplacePackages' | 'skuMappingOf'>> &
   Required<Pick<PlatformContext, 'moduleData' | 'feeTemplates'>> &
   Required<Pick<IdentityContext, 'seedCompanyDefaults'>> & { soldQtyOf: typeof soldQtyOf } &
   Required<Pick<CatalogContext, 'orderArchiveBlockers' | 'listingArchiveBlockers' | 'listingPresenceOf' | 'channelCoverageOf' | 'orderInUse' | 'listingInUse'>> &
@@ -60,7 +64,7 @@ export function createModuleContext(): AppContext {
     // #30 A7: finance (lớp dưới) cần tên gian hàng của channel cho bảng kê đối soát; #105: sales cho danh sách đơn.
     shopsOf: getShops,
     // #117: finance kéo quyết toán qua token gian hàng của channel.
-    settlementSource: { transactions: settlementTransactions, payouts: settlementPayouts, shops: shopsToSettle },
+    settlementSource: { transactions: settlementTransactions, payouts: settlementPayouts, shops: shopsToSettle, feeSamples: settlementFeeSamples },
     // #105 PR 2: sales (lớp dưới) huỷ đơn, trả lời khách xin huỷ trên sàn qua token gian hàng của channel.
     marketplaceOrders: {
       cancelReasons: marketplaceCancelReasons, cancel: marketplaceCancelOrder, decideCancel: marketplaceDecideCancel,
@@ -79,8 +83,14 @@ export function createModuleContext(): AppContext {
         createFeeTemplate(actorId, body, { marketplaceExists: async (code) => (await listMarketplaces()).some((m) => m.code === code) }),
       update: updateFeeTemplate,
     },
+    // Phí sàn theo category (Documents/21 §21.4): finance kiểm category của `categoryRates` trong cây của channel.
+    knownPlatformCategories,
+    // Phí ước tính ghi sổ khi kiện giao, hồi tố chọn hoa hồng theo category của SKU như bộ lọc giá (Documents/21 §21.4).
+    feeCategoryPathsOf: variantCategoryPaths,
     // #199 phần b: fulfillment (lớp dưới) cần biết gian hàng còn chờ kiểm kê đầu kỳ để hoãn trừ, bỏ qua khi phân hàng.
     stockHoldOf: awaitingStocktakeShops,
+    // #237 PR 2: fulfillment (lớp dưới) mở kiện đơn sàn áp lại ghép SKU hiện hành của channel.
+    skuMappingOf,
     // #221: fulfillment tách kiện (#205), báo sẵn sàng giao (#239) trên sàn qua token gian hàng của channel.
     // #205: `splitLevel` cho fulfillment rẽ nhánh tách kiện theo năng lực sàn của gian hàng.
     marketplacePackages: {

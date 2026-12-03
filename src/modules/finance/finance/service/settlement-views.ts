@@ -3,6 +3,8 @@ import { Decimal } from 'decimal.js';
 import { withCompany } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import type { ModuleContext } from '../../../../shared/module.ts';
+import type { FeeCategoryPathsOf } from '../domain/ledger.ts';
+import type { FeeSample } from '../domain/fee-suggestion.ts';
 import type { PlatformPayout, PlatformTxn } from '../domain/settlement.ts';
 import { feeTotal, needsReceipt } from '../domain/settlement-match.ts';
 import {
@@ -33,6 +35,17 @@ export interface FinanceContext extends ModuleContext {
   readonly shopsOf?: (ids: readonly string[]) => Promise<Map<string, ShopInfo>>;
   /** Kéo quyết toán từ sàn (#117): `src/wiring.ts` tiêm các hàm cổng của channel. Thiếu thì không kéo được (422). */
   readonly settlementSource?: SettlementSource;
+  /**
+   * Category sàn có trong cây đã đồng bộ (`channel.platform_categories`), để kiểm `categoryRates` của cấu hình phí
+   * (Documents/21 §21.4). `src/wiring.ts` tiêm; thiếu thì không kiểm.
+   */
+  readonly knownPlatformCategories?: (platform: string, externalIds: readonly string[]) => Promise<Set<string>>;
+  /**
+   * Chuỗi category sàn của SKU ở gian hàng, để phí ước tính ghi sổ khi kiện giao và hồi tố chọn hoa hồng theo
+   * `categoryRates` như bộ lọc giá (Documents/21 §21.4). `src/wiring.ts` tiêm `channel.variantCategoryPaths`; thiếu thì
+   * dùng hoa hồng mặc định.
+   */
+  readonly feeCategoryPathsOf?: FeeCategoryPathsOf;
 }
 
 /** Cổng quyết toán của channel (#117). Hai hàm đầu gọi sàn: gọi ngoài giao dịch; `shops` đọc mọi công ty. */
@@ -40,6 +53,8 @@ export interface SettlementSource {
   transactions(companyId: string, shopId: string, from: string, to: string): Promise<PlatformTxn[]>;
   payouts(companyId: string, shopId: string, from: string): Promise<PlatformPayout[]>;
   shops(): Promise<{ companyId: string; shopId: string }[]>;
+  /** Mẫu phí theo đơn cho gợi ý cấu hình phí (`suggestFeeConfig`); route chờ hợp đồng gộp cấu hình phí. Gọi sàn. */
+  feeSamples?(companyId: string, shopId: string, opts: { limit: number; since: string; until: string }): Promise<FeeSample[]>;
 }
 
 interface Paging {
