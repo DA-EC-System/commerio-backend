@@ -155,6 +155,14 @@ const DocLineInput = z.object({
   counted: qty.nullable(),
   // Kiểm kê đầu kỳ: nguồn số đếm (#569, Documents/21 §18.6.2); phiếu khác bỏ qua
   countSource: z.enum(['manual', 'platform'], 'Nguồn số đếm là manual hoặc platform').nullable().optional(),
+  // Kiểm kê đầu kỳ: giá vốn đầu kỳ (Documents/21 §15.2); `null` xoá, bỏ trường thì giữ giá đang lưu; phiếu khác bỏ qua
+  unitCost: z
+    .number('Giá vốn là số nguyên đồng')
+    .int('Giá vốn là số nguyên đồng')
+    .min(0, 'Giá vốn không âm')
+    .max(1_000_000_000_000, 'Giá vốn quá lớn')
+    .nullable()
+    .optional(),
   scanned: qty,
   resell: qty,
   damaged: qty,
@@ -233,7 +241,10 @@ const StockDocLine = z.object({
   damaged: z.int().optional(),
   toSupplier: z.int().optional(),
   locked: z.int().optional().meta({ description: 'Phiếu giảm đang chờ duyệt: số đang tạm khoá' }),
-  unitCost: z.int().nullable().meta({ description: 'Giá vốn chốt lúc ghi sổ; `null` khi chưa ghi sổ hoặc thiếu `inventory.cost.view`' }),
+  unitCost: z.int().nullable().meta({
+    description:
+      'Giá vốn chốt lúc ghi sổ; kiểm kê đầu kỳ: giá vốn đầu kỳ người dùng nhập (điền sẵn bình quân nếu > 0), bắt buộc khi đếm > 0. `null` khi chưa có hoặc thiếu `inventory.cost.view`',
+  }),
 });
 
 export const StockDoc = StockDocSummary.extend({

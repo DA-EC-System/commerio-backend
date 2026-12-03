@@ -16,6 +16,7 @@ import {
   needsDecision,
 } from '../domain/stock-document.ts';
 import { countSourceOf, type CountSource } from '../domain/count-source.ts';
+import { missingOpeningCosts, openingMoveCost } from '../domain/opening-cost.ts';
 import { takeNextNumber } from '../repository/counters.ts';
 import {
   type DocLineRow,
@@ -48,6 +49,8 @@ export interface DocLineInput {
   counted?: number | null | undefined;
   /** Kiểm kê đầu kỳ: nguồn số đếm FE gửi (#569); BE quyết lại bằng `countSourceOf`. */
   countSource?: CountSource | null | undefined;
+  /** Kiểm kê đầu kỳ: giá vốn đầu kỳ, số nguyên đồng; `null` xoá giá đã nhập, bỏ trường thì giữ giá đang lưu. Phiếu khác bỏ qua. */
+  unitCost?: number | null | undefined;
   scanned?: number | undefined;
   resell?: number | undefined;
   damaged?: number | undefined;
@@ -118,7 +121,14 @@ async function manualLines(
   bucket: 'on_hand' | 'quarantine',
   note: string,
   input: readonly DocLineInput[],
-  { unlimited = false, opening = null }: { unlimited?: boolean; opening?: { platformStock: Map<string, number> | null } | null } = {},
+  {
+    unlimited = false,
+    opening = null,
+  }: {
+    unlimited?: boolean;
+    /** Kiểm kê đầu kỳ: tồn sàn để chốt `countSource`; giá vốn đang lưu theo biến thể; người sửa có thấy giá vốn không. */
+    opening?: { platformStock: Map<string, number> | null; costs: ReadonlyMap<string, string | null>; canCost: boolean } | null;
+  } = {},
 ) {
   const errors: Errors = {};
   if (note.length > 500) errors.note = 'Ghi chú tối đa 500 ký tự';
@@ -139,7 +149,16 @@ async function manualLines(
         requested: l.countSource,
         platformStock: opening?.platformStock?.get(l.variantId) ?? null,
       });
-      return { variantId: l.variantId, bookQty: bucket === 'on_hand' ? (s?.onHand ?? 0) : (s?.quarantine ?? 0), countedQty: counted, countSource };
+      // Giá vốn đầu kỳ (Documents/21 §15.2): người không thấy giá vốn hoặc bỏ trường thì giữ giá đang lưu, không xoá
+      const kept = opening?.costs.get(l.variantId) ?? null;
+      const unitCost = !opening ? null : !opening.canCost || l.unitCost === undefined ? kept : l.unitCost === null ? null : String(l.unitCost);
+      return {
+        variantId: l.variantId,
+        bookQty: bucket === 'on_hand' ? (s?.onHand ?? 0) : (s?.quarantine ?? 0),
+        countedQty: counted,
+        countSource,
+        unitCost,
+      };
     }
     if (!isQty(l.quantity, 1)) errors[`lines.${i}.quantity`] = 'Số lượng là số nguyên từ 1';
     return { variantId: l.variantId, quantity: l.quantity ?? 1 };
@@ -240,7 +259,13 @@ export function updateDocument(
       // Kiểm kê đầu kỳ (nguồn `shop_setup`) và chuyển chờ xử lý luôn đếm tồn thực
       if (row.kind === 'write_off' || (row.kind === 'stocktake' && !row.isOpening)) area = bucketOf(input.area ?? (row.area === 'on_hand' ? 'stock' : 'quarantine'));
       // Kiểm kê đầu kỳ: so số đếm với tồn sàn lúc ghi để chốt `countSource` (#569, Documents/21 §18.6.2)
-      const opening = row.isOpening ? { platformStock: await platformStockOf(row, input.lines.map((l) => l.variantId), actor) } : null;
+      const opening = row.isOpening
+        ? {
+            platformStock: await platformStockOf(row, input.lines.map((l) => l.variantId), actor),
+            costs: new Map(((await linesOfDocs([row.id])).get(row.id) ?? []).map((l) => [l.variantId, l.unitCost])),
+            canCost: actor.canCost,
+          }
+        : null;
       lines = await manualLines(row.kind as ManualDocType, area, note, input.lines, { unlimited: row.isOpening, opening });
     }
     const updated = await updateDoc(row.id, row.version, { area, note, ...(row.kind === 'stocktake' && { countedAt: new Date() }) });
@@ -281,8 +306,11 @@ function movesOf(row: DocRow, lines: readonly DocLineRow[]): Move[] {
   return lines.flatMap((l): Move[] => {
     const base = { variantId: l.variantId, unitCost: null, sourceLineId: l.id };
     switch (row.kind) {
-      case 'stocktake':
-        return [{ ...base, bucket: area, qty: (l.countedQty ?? 0) - (l.bookQty ?? 0) }];
+      case 'stocktake': {
+        const qty = (l.countedQty ?? 0) - (l.bookQty ?? 0);
+        // Kiểm kê đầu kỳ: phần tăng tính giá vốn như một lần nhập (25 §7.1); kiểm kê thường không đổi giá vốn
+        return [{ ...base, bucket: area, qty, unitCost: row.isOpening ? openingMoveCost(qty, l.unitCost) : null }];
+      }
       case 'write_off':
         return [{ ...base, bucket: area, qty: -(l.quantity ?? 0) }];
       case 'to_quarantine':
@@ -328,7 +356,7 @@ async function post(row: DocRow, lines: readonly DocLineRow[], actorId: string |
     });
     throw invalid(errors, 'stock_insufficient');
   }
-  // Kiểm hàng về đã có giá vốn của dòng kiện gốc thì giữ, phiếu khác chốt giá vốn bình quân lúc ghi sổ
+  // Kiểm hàng về đã có giá vốn của dòng kiện gốc, kiểm kê đầu kỳ có giá vốn đầu kỳ thì giữ; còn lại chốt bình quân lúc ghi sổ
   await setLineCosts(new Map(lines.filter((l) => l.unitCost === null).map((l) => [l.id, before.get(l.variantId)?.avgCost ?? '0'])));
   if (row.kind === 'stocktake') {
     await publishEvent({
@@ -420,6 +448,12 @@ function assertAllCounted(lines: readonly DocLineRow[]) {
   if (Object.keys(errors).length) throw invalid(errors);
 }
 
+/** Kiểm kê đầu kỳ: gửi duyệt, ghi sổ khi còn dòng đếm > 0 thiếu giá vốn thì 422 theo dòng (Documents/21 §15.2). */
+function assertOpeningCosts(lines: readonly DocLineRow[]) {
+  const errors = missingOpeningCosts(lines);
+  if (Object.keys(errors).length) throw invalid(errors);
+}
+
 export function actOnDocument(actor: DocActor, id: string, action: DocAction, input: { version: number; reason?: string | undefined }) {
   return withCompany(actor.companyId, async () => {
     const row = await load(id, 'update');
@@ -444,7 +478,10 @@ export function actOnDocument(actor: DocActor, id: string, action: DocAction, in
       throw err;
     }
     const { to, selfApproved } = result;
-    if (type === 'stocktake' && (action === 'submit' || to === 'posted')) assertAllCounted(lines);
+    if (type === 'stocktake' && (action === 'submit' || to === 'posted')) {
+      assertAllCounted(lines);
+      if (row.isOpening) assertOpeningCosts(lines);
+    }
     const now = new Date();
     const set: Parameters<typeof updateDoc>[2] = { status: to };
 
@@ -598,7 +635,11 @@ export async function createOpeningStocktake(
   await insertDocLines(
     companyId,
     row.id,
-    variants.map((v) => ({ variantId: v.id, bookQty: stock.get(v.id)?.onHand ?? 0, countedQty: null })),
+    // Điền sẵn giá vốn bình quân hiện có nếu > 0 (Documents/21 §15.2)
+    variants.map((v) => {
+      const avg = stock.get(v.id)?.avgCost ?? '0';
+      return { variantId: v.id, bookQty: stock.get(v.id)?.onHand ?? 0, countedQty: null, unitCost: Number(avg) > 0 ? avg : null };
+    }),
   );
   await recordTransition({ entityType: DOC_ENTITY, entityId: row.id, from: null, to: 'draft', action: 'create', actorId: opts.actorId });
   if (!variants.length) await postEmptyOpening(row, now);
