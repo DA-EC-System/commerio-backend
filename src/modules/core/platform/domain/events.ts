@@ -259,6 +259,9 @@ export const EVENT_SCHEMAS = {
   // Gian hàng đổi trạng thái; listing đổi `status`, `stockSync` hay `priceSync`, mang giá trị sau khi đổi (Documents/21 §13.2, #216).
   'channel.shop_status_changed': z.object({ shopId: id, from: shopStatus.nullable(), to: shopStatus }),
   'channel.listing_sync_changed': z.object({ shopId: id, listingId: id, stockSync: syncState, priceSync: syncState, status: listingStatus }),
+  // Công ty vừa đặt mốc hoàn tất thiết lập ban đầu (Documents/21 §13.2, mục 23): mọi thành viên đang mở app đọc lại
+  // `GET /onboarding` để tắt dải "Công ty đang thiết lập". Chỉ phát một lần (lần đặt mốc đổi đúng một dòng).
+  'platform.onboarding_completed': z.object({ companyId: id, completedAt: timestamp }),
 } as const;
 
 export type EventType = keyof typeof EVENT_SCHEMAS;

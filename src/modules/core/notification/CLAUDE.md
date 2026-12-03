@@ -34,6 +34,7 @@ publishEvent (module phát, trong giao dịch) → outbox → relay (worker) →
 | Tồn dưới ngưỡng | `inventory.below_threshold` | `inventory.stock.view` | `variantId`, `available`, `minQty` |
 | Hàng nhập về | `inventory.receipt_posted` | `inventory.stock.view` | `receiptId`, `number`, `kind` |
 | Đề nghị nhập chờ duyệt | `purchasing.request_submitted` | `purchasing.request.approve` | `requestId`, `number` |
+| Công ty hoàn tất thiết lập ban đầu | `platform.onboarding_completed` | mọi thành viên (`member`) | `completedAt` |
 
 Bảy dòng của mô hình mới (đơn, kiện, trả, gian hàng, listing) thêm ở #216; `fulfillment.order_status_changed` và `payment.succeeded` không còn luật (schema còn ở `platform`, D2, D3 của spec #216). Quyền của phân hệ đang tắt không tính. Loại không có trong bảng thì không gửi ai. `data` không có `companyId`, `aggregateId`.
 

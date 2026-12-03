@@ -28,7 +28,8 @@ export async function categorySyncStatus(companyId: string, shopId: string): Pro
     const syncedAt = tree.syncedAt?.toISOString() ?? null;
     let treeView: CategorySyncStatus['tree'];
     if (!adapter?.categoryTree) treeView = { state: 'unsupported', syncedAt: null, leafCount: 0, error: null };
-    else if (tree.state === 'idle' || tree.state === 'unsupported') {
+    // Lượt gần nhất lỗi mà sàn vẫn có cây dùng được (lượt đêm không mượn được token): cây vẫn chọn được, không báo lỗi
+    else if (tree.state === 'idle' || tree.state === 'unsupported' || (tree.state === 'failed' && syncedAt && tree.leafCount > 0)) {
       treeView = syncedAt
         ? { state: 'ready', syncedAt, leafCount: tree.leafCount, error: null }
         : { state: 'failed', syncedAt: null, leafCount: 0, error: tree.error ?? TREE_MISSING };

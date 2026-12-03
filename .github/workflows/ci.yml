@@ -58,6 +58,11 @@ jobs:
       - run: npm ci
       - run: npm run db:migrate
       - run: npm run db:seed
+      # Reset staging (scripts/db/reset.ts) dừng khi gặp bảng không có company_id chưa xếp loại.
+      # Chạy thử trên DB vừa migrate + seed rồi rollback: PR thêm bảng mà quên xếp loại sẽ đỏ ở đây.
+      # Chạy trước khi bật api để TRUNCATE không chờ khoá.
+      - name: Thử reset staging (rollback)
+        run: npm run db:reset -- --dry-run
       - name: Bật api
         run: |
           nohup npm start > api.log 2>&1 &

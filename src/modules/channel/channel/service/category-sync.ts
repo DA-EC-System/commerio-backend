@@ -6,7 +6,7 @@ import { defineQueue, findAccountById, type JobAttempt, schedulePlatform, sendJo
 import { withCompany } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { logger } from '../../../../shared/logger.ts';
-import { borrowCandidates, setTreeSyncState } from '../repository/category-sync-state.ts';
+import { borrowCandidates, setTreeSyncState, treeSyncStateOf } from '../repository/category-sync-state.ts';
 import { CategoryTreeShrunkError, syncTree, treeSyncedAt } from '../repository/platform-categories.ts';
 import { appOnly, getAdapter, MarketplaceError, type PlatformCategoryNode, registeredPlatforms } from './marketplaces/index.ts';
 import { findShopRow } from '../repository/shops.ts';
@@ -74,7 +74,7 @@ export async function ensureCategoryTree(platform: string, shopId: string): Prom
     await setTreeSyncState(platform, 'unsupported');
     return;
   }
-  if (await treeSyncedAt(platform)) return;
+  if ((await treeSyncedAt(platform)) && (await treeSyncStateOf(platform)).state !== 'failed') return;
   const queued = (await sendJob(categorySyncQueue, { platform, shopId }, { key: syncKey(platform, { shopId }) })) !== null;
   if (queued) await setTreeSyncState(platform, 'queued');
 }
