@@ -15,7 +15,7 @@ export const financeModule: ModuleDefinition = {
 // Sổ tiền (#116) chọn phiên bản cấu hình theo ngày kiện giao.
 export { getEffectiveConfig } from './service/config-versions.ts';
 // Bộ lọc giá theo gian hàng của channel (#225) đọc phí, thuế, lãi tối thiểu đang áp dụng.
-export { type ConfigPayload, feePctOf, feeRoundingOf, vnDate } from './domain/config-version.ts';
+export { type ConfigPayload, feePctOf, feeRoundingOf, fixedPctFor, vnDate } from './domain/config-version.ts';
 // Loại khoản trong sổ: adapter sàn của channel điền `kind` cho khoản quyết toán (#203).
 export { LEDGER_KINDS, type LedgerKind } from './domain/ledger.ts';
 // Gợi ý cấu hình phí từ quyết toán thật (tra-phi-san.md mục 5b): kiểu mẫu cho adapter sàn, hàm thuần cho route sau này.
