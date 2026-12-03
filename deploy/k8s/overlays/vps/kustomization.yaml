@@ -47,6 +47,8 @@ configMapGenerator:
     behavior: merge
     literals:
       - OPEN_ORDER_PULL_MAX=200
+      # Staging: E2E chạy đêm đăng nhập hơn 20 lần mỗi 15 phút từ một IP, mặc định 20 làm các spec cuối nhận 429.
+      - AUTH_RATE_LIMIT=300
 
 patches:
   # GHCR private: Secret ghcr tạo tay trên VPS từ PAT read:packages (README).
