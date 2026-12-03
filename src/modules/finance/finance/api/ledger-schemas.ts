@@ -101,7 +101,16 @@ export const OrderProfitPage = z
   .object({
     items: z.array(OrderProfitItem),
     totals: z
-      .object({ net: z.number(), cogs: z.number().nullable(), gross: z.number().nullable() })
+      .object({
+        net: z.number(),
+        cogs: z.number().nullable(),
+        gross: z.number().nullable(),
+        grossSettled: z.number().nullable().meta({ description: 'Phần `gross` của đơn `estimated = false`; `null` như `gross`' }),
+        grossEstimated: z
+          .number()
+          .nullable()
+          .meta({ description: 'Phần `gross` của đơn `estimated = true`; `grossSettled + grossEstimated = gross`' }),
+      })
       .meta({ description: 'Tổng trên toàn bộ kết quả lọc, không chỉ trang' }),
     total: z.int(),
     page: z.int(),

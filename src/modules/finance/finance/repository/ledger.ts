@@ -243,6 +243,8 @@ export interface DailyFigureRow {
   net: string;
   cogs: string;
   cashCollected: string;
+  /** Lãi gộp (thực nhận + giá vốn) của dòng thuộc đơn đã quyết toán; dòng không gắn đơn theo cờ ước tính của chính dòng. */
+  profitSettled: string;
   platformFee: string;
   shippingFee: string;
   estimated: boolean;
@@ -254,6 +256,9 @@ export interface DailyFigureRow {
  * gian hàng trong [from, to], bỏ hẳn khoản ngoài lãi bán hàng (`notSalesProfit`: trả NCC, chi vận hành, COD tự giao,
  * rút tiền, quảng cáo). `revenue` = doanh thu thuần, `net` = thực nhận (dòng tiền mặt, không gồm giá vốn), `cogs` âm,
  * `cashCollected` = phần thực nhận đã quyết toán, `estimated` khi còn dòng tiền ước tính, `lastAt` = lúc ghi dòng mới nhất.
+ * `profitSettled` (Documents/21 §21.5, Thành chốt 03/12/2026): xếp theo đơn vì dòng giá vốn không bao giờ mang cờ ước tính.
+ * Dòng gắn đơn là đã quyết toán khi đơn không còn dòng tiền ước tính chưa bị thay (ở bất kỳ ngày nào, cùng luật `estimated`
+ * của lãi theo đơn); dòng không gắn đơn theo `is_estimate` của chính nó.
  */
 export async function dailyFigures(
   from: string,
@@ -265,6 +270,12 @@ export async function dailyFigures(
   const sumWhere = (cond: ReturnType<typeof sql>) => sql<string>`coalesce(sum(${e.amount}) filter (where ${cond}), 0)::text`;
   const inKinds = (ks: readonly LedgerKind[]) => (ks.length ? inArray(e.kind, [...ks]) : sql`false`);
   const cash = notInArray(e.kind, NON_CASH);
+  // Đơn còn dòng tiền ước tính chưa bị thay. Câu con không tương quan: cột trong `isReplaced` gắn với bảng của câu con
+  const estimatedOrders = getDb()
+    .select({ orderId: e.orderId })
+    .from(e)
+    .where(and(isNotNull(e.orderId), eq(e.isEstimate, true), cash, not(isReplaced())));
+  const settled = sql`(case when ${e.orderId} is null then not ${e.isEstimate} else ${e.orderId} not in ${estimatedOrders} end)`;
   return getDb()
     .select({
       day: e.occurredOn,
@@ -273,6 +284,7 @@ export async function dailyFigures(
       net: sumWhere(sql`${cash}`),
       cogs: sumWhere(sql`${inArray(e.kind, NON_CASH)}`),
       cashCollected: sumWhere(sql`${cash} and not ${e.isEstimate}`),
+      profitSettled: sumWhere(settled),
       platformFee: sumWhere(sql`${inArray(e.kind, ['fee_fixed', 'fee_transaction', 'fee_service', 'fee_optional', 'fee_per_item'])}`),
       shippingFee: sumWhere(sql`${inArray(e.kind, ['shipping_cost', 'shipping_income'])}`),
       estimated: sql<boolean>`coalesce(bool_or(${e.isEstimate} and ${cash}), false)`,

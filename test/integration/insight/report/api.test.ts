@@ -31,23 +31,26 @@ async function sample() {
   const shopB = await shopOf(c, 'Gian B');
   const day = '2026-10-18';
   const p1 = randomUUID();
-  const estRevenue = await ledgerRow(c, { kind: 'revenue', amount: 200000, day, shopId: shopA, estimate: true, sourceId: p1 });
-  await ledgerRow(c, { kind: 'fee_transaction', amount: -10000, day, shopId: shopA, estimate: true, sourceId: p1 });
-  const actRevenue = await ledgerRow(c, { kind: 'revenue', amount: 200000, day, shopId: shopA });
+  // Đơn O1 (gian A) đã quyết toán hết, đơn O2 (gian B) còn ước tính (21 §21.5 `profitSettled`)
+  const o1 = randomUUID();
+  const o2 = randomUUID();
+  const estRevenue = await ledgerRow(c, { kind: 'revenue', amount: 200000, day, shopId: shopA, orderId: o1, estimate: true, sourceId: p1 });
+  await ledgerRow(c, { kind: 'fee_transaction', amount: -10000, day, shopId: shopA, orderId: o1, estimate: true, sourceId: p1 });
+  const actRevenue = await ledgerRow(c, { kind: 'revenue', amount: 200000, day, shopId: shopA, orderId: o1 });
   await replaces(c, actRevenue, estRevenue);
-  await ledgerRow(c, { kind: 'fee_transaction', amount: -12000, day, shopId: shopA });
-  await ledgerRow(c, { kind: 'shipping_cost', amount: -15000, day, shopId: shopA });
-  await ledgerRow(c, { kind: 'cogs', amount: -120000, day, shopId: shopA, sourceId: p1 });
+  await ledgerRow(c, { kind: 'fee_transaction', amount: -12000, day, shopId: shopA, orderId: o1 });
+  await ledgerRow(c, { kind: 'shipping_cost', amount: -15000, day, shopId: shopA, orderId: o1 });
+  await ledgerRow(c, { kind: 'cogs', amount: -120000, day, shopId: shopA, orderId: o1, sourceId: p1 });
   await ledgerRow(c, { kind: 'withdrawal', amount: -100000, day: '2026-10-19', shopId: shopA });
   await ledgerRow(c, { kind: 'ads', amount: -7000, day: '2026-10-19', shopId: shopA });
-  await ledgerRow(c, { kind: 'customer_refund', amount: -30000, day: '2026-10-20', shopId: shopA });
+  await ledgerRow(c, { kind: 'customer_refund', amount: -30000, day: '2026-10-20', shopId: shopA, orderId: o1 });
   await ledgerRow(c, { kind: 'revenue', amount: 55555, day: '2026-10-17', shopId: shopA });
   const p2 = randomUUID();
-  await ledgerRow(c, { kind: 'revenue', amount: 80000, day, shopId: shopB, estimate: true, sourceId: p2 });
-  await ledgerRow(c, { kind: 'fee_fixed', amount: -3000, day, shopId: shopB, estimate: true, sourceId: p2 });
+  await ledgerRow(c, { kind: 'revenue', amount: 80000, day, shopId: shopB, orderId: o2, estimate: true, sourceId: p2 });
+  await ledgerRow(c, { kind: 'fee_fixed', amount: -3000, day, shopId: shopB, orderId: o2, estimate: true, sourceId: p2 });
   // Phí mỗi món (#381) cũng là phí sàn (21 §21.5 `platformFee`).
-  await ledgerRow(c, { kind: 'fee_per_item', amount: -2000, day, shopId: shopB, estimate: true, sourceId: p2 });
-  await ledgerRow(c, { kind: 'cogs', amount: -50000, day, shopId: shopB, sourceId: p2 });
+  await ledgerRow(c, { kind: 'fee_per_item', amount: -2000, day, shopId: shopB, orderId: o2, estimate: true, sourceId: p2 });
+  await ledgerRow(c, { kind: 'cogs', amount: -50000, day, shopId: shopB, orderId: o2, sourceId: p2 });
   await ledgerRow(c, { kind: 'supplier_payment', amount: -300000, day });
   await ledgerRow(c, { kind: 'opex', amount: -20000, day });
   const other = await createCompany();
@@ -65,11 +68,13 @@ const ZERO = {
   shippingFee: 0,
   cogs: 0,
   profit: 0,
+  profitSettled: 0,
+  profitEstimated: 0,
   estimated: false,
   feesPending: false,
 };
-const SHOP_A = { ...ZERO, revenue: 170000, net: 143000, cashCollected: 143000, platformFee: -12000, shippingFee: -15000, cogs: -120000, profit: 23000 };
-const SHOP_B = { ...ZERO, revenue: 80000, net: 75000, platformFee: -5000, cogs: -50000, profit: 25000, estimated: true, feesPending: true };
+const SHOP_A = { ...ZERO, revenue: 170000, net: 143000, cashCollected: 143000, platformFee: -12000, shippingFee: -15000, cogs: -120000, profit: 23000, profitSettled: 23000 };
+const SHOP_B = { ...ZERO, revenue: 80000, net: 75000, platformFee: -5000, cogs: -50000, profit: 25000, profitEstimated: 25000, estimated: true, feesPending: true };
 const TOTAL = {
   revenue: 250000,
   net: 218000,
@@ -79,6 +84,8 @@ const TOTAL = {
   shippingFee: -15000,
   cogs: -170000,
   profit: 48000,
+  profitSettled: 23000,
+  profitEstimated: 25000,
   estimated: true,
   feesPending: true,
 };
@@ -108,6 +115,24 @@ describe('GET /report/overview (AC-1, AC-19)', () => {
   });
 });
 
+describe('lãi đã quyết toán, ước tính (Documents/21 §21.5, Thành chốt 03/12/2026)', () => {
+  it('xếp theo đơn: giá vốn của đơn còn dòng ước tính (kể cả ngày ngoài khoảng) là ước tính; dòng không đơn theo cờ của dòng', async () => {
+    const c = await createCompany();
+    const shop = await shopOf(c.companyId, 'Gian C');
+    const day = '2026-10-18';
+    const o = randomUUID();
+    // Đơn O: doanh thu thực tế trong khoảng, phí ước tính ở ngày ngoài khoảng chưa bị thay
+    await ledgerRow(c.companyId, { kind: 'revenue', amount: 100000, day, shopId: shop, orderId: o });
+    await ledgerRow(c.companyId, { kind: 'cogs', amount: -40000, day, shopId: shop, orderId: o, sourceId: randomUUID() });
+    await ledgerRow(c.companyId, { kind: 'fee_fixed', amount: -5000, day: '2026-10-25', shopId: shop, orderId: o, estimate: true });
+    // Dòng không gắn đơn: một thực tế, một ước tính
+    await ledgerRow(c.companyId, { kind: 'adjustment', amount: 7000, day, shopId: shop, reason: 'Sàn bù' });
+    await ledgerRow(c.companyId, { kind: 'adjustment', amount: -2000, day, shopId: shop, estimate: true, reason: 'Hồi tố' });
+    const res = await get(`/overview${RANGE}`, c.ceo.token);
+    expect(res.body).toMatchObject({ profit: 65000, profitSettled: 7000, profitEstimated: 58000 });
+  });
+});
+
 describe('GET /report/shops (AC-2)', () => {
   it('một dòng mỗi gian hàng, total bằng overview; gian đã quyết toán hết nhãn Ước tính', async () => {
     const res = await get(`/shops${RANGE}`, s.ceo.token);
@@ -125,9 +150,9 @@ describe('GET /report/daily (AC-3)', () => {
     const res = await get(`/daily${RANGE}`, s.ceo.token);
     expect(res.status).toBe(200);
     expect(res.body.items).toEqual([
-      { day: '2026-10-18', ...TOTAL, revenue: 280000, net: 248000, cashCollected: 173000, profit: 78000 },
+      { day: '2026-10-18', ...TOTAL, revenue: 280000, net: 248000, cashCollected: 173000, profit: 78000, profitSettled: 53000 },
       { day: '2026-10-19', ...ZERO },
-      { day: '2026-10-20', ...ZERO, revenue: -30000, net: -30000, cashCollected: -30000, profit: -30000 },
+      { day: '2026-10-20', ...ZERO, revenue: -30000, net: -30000, cashCollected: -30000, profit: -30000, profitSettled: -30000 },
     ]);
   });
 
@@ -155,7 +180,7 @@ describe('quyền (AC-6, AC-7, AC-11, AC-14)', () => {
     const admin = await addMember(s.companyId, 'admin');
     const res = await get(`/overview${RANGE}`, admin.token);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ...TOTAL, cogs: null, profit: null });
+    expect(res.body).toMatchObject({ ...TOTAL, cogs: null, profit: null, profitSettled: null, profitEstimated: null });
     for (const path of ['/shops', '/daily', '/export?report=overview']) {
       expect([path, (await get(path, admin.token)).status]).toEqual([path, 200]);
     }
@@ -245,8 +270,8 @@ describe('GET /report/export (AC-4, AC-11)', () => {
     expect(res.headers['content-disposition']).toBe('attachment; filename="bao-cao-overview-2026-10-18-2026-10-20.csv"');
     expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(body.subarray(3).toString('utf8')).toBe(
-      'Từ ngày,Đến ngày,Doanh thu thuần,Thực nhận,Đã quyết toán,Phí sàn,Phí vận chuyển,Giá vốn,Lãi gộp,Ước tính\r\n' +
-        '2026-10-18,2026-10-20,250000,218000,143000,-17000,-15000,-170000,48000,có\r\n',
+      'Từ ngày,Đến ngày,Doanh thu thuần,Thực nhận,Đã quyết toán,Phí sàn,Phí vận chuyển,Giá vốn,Lãi gộp,Lãi đã quyết toán,Lãi ước tính,Ước tính\r\n' +
+        '2026-10-18,2026-10-20,250000,218000,143000,-17000,-15000,-170000,48000,23000,25000,có\r\n',
     );
   });
 
@@ -254,10 +279,10 @@ describe('GET /report/export (AC-4, AC-11)', () => {
     const { body } = await csv(`?report=shops&from=2026-10-18&to=2026-10-20`);
     const lines = body.subarray(3).toString('utf8').trimEnd().split('\r\n');
     expect(lines).toEqual([
-      'Nguồn,Sàn,Gian hàng,Doanh thu thuần,Thực nhận,Đã quyết toán,Phí sàn,Phí vận chuyển,Giá vốn,Lãi gộp,Ước tính',
-      'Sàn,tiktok,Gian A,170000,143000,143000,-12000,-15000,-120000,23000,không',
-      'Sàn,tiktok,Gian B,80000,75000,0,-5000,0,-50000,25000,có',
-      'Tổng,,,250000,218000,143000,-17000,-15000,-170000,48000,có',
+      'Nguồn,Sàn,Gian hàng,Doanh thu thuần,Thực nhận,Đã quyết toán,Phí sàn,Phí vận chuyển,Giá vốn,Lãi gộp,Lãi đã quyết toán,Lãi ước tính,Ước tính',
+      'Sàn,tiktok,Gian A,170000,143000,143000,-12000,-15000,-120000,23000,23000,0,không',
+      'Sàn,tiktok,Gian B,80000,75000,0,-5000,0,-50000,25000,0,25000,có',
+      'Tổng,,,250000,218000,143000,-17000,-15000,-170000,48000,23000,25000,có',
     ]);
   });
 
