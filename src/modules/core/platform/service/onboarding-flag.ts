@@ -4,6 +4,7 @@ import { requireCompanyId } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { recordAudit } from '../../audit/index.ts';
 import { findOnboardingCompletedAt, setOnboardingCompletedAt } from '../repository/companies.ts';
+import { publishCompanyEvent } from './outbox/public.ts';
 
 /** ISO của công ty đang chọn; gọi trong `withCompany` của bên gọi. */
 export async function onboardingCompletedAt(): Promise<string | null> {
@@ -33,6 +34,12 @@ export async function markOnboardingCompleted(input: {
       entityId: companyId,
       label: set.name,
       after: { onboardingCompletedAt: completedAt },
+    });
+    // Cùng giao dịch: thành viên đang mở app tắt dải "Công ty đang thiết lập" ngay (Documents/21 §13.2)
+    await publishCompanyEvent(companyId, {
+      type: 'platform.onboarding_completed',
+      aggregateId: companyId,
+      payload: { companyId, completedAt },
     });
     return { completedAt, changed: true };
   }
