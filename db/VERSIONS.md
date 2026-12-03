@@ -3,7 +3,14 @@
 <!-- Sinh tự động bởi `npm run db:docs` từ db/migrations. Không sửa tay. -->
 
 `V<n>` là migration thứ n trong `db/migrations/meta/_journal.json`. Số không đổi sau khi merge vào `main`; migration của nhánh chưa merge mang số tạm, `npm run db:regen` có thể đẩy số lên.
-Mới nhất: **V161**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+Mới nhất: **V162**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+
+## V162 · 03/12/2026 · quyen-kho-xem-gia-von
+
+`db/migrations/20261203132738_quyen-kho-xem-gia-von.sql` · viết tay
+
+- viết tay: dữ liệu
+- Nhân viên kho xem giá vốn để nhập giá vốn đầu kỳ khi kiểm kê đầu kỳ (Documents/21 K3, K12; Thành chốt 03/12/2026).
 
 ## V161 · 03/12/2026 · bieu-phi-mau-quyen-du-lieu
 

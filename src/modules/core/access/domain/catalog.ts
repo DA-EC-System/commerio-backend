@@ -210,6 +210,8 @@ export const BUILTIN_ROLES = {
       'catalog.product.view',
       'inventory.stock.view',
       'inventory.receipt.create',
+      // Nhập giá vốn đầu kỳ khi kiểm kê đầu kỳ (Documents/21 K3, K12; Thành chốt 03/12/2026)
+      'inventory.cost.view',
       'purchasing.request.manage',
       'purchasing.receipt.manage',
       'purchasing.return.manage',

@@ -99,7 +99,7 @@ describe('createOpeningStocktake (#245)', () => {
         note: doc.note,
         lines: [
           { variantId: s.v1, counted: 6 },
-          { variantId: s.v2, counted: 3 },
+          { variantId: s.v2, counted: 3, unitCost: 20000 },
         ],
         version: doc.version,
       })
@@ -194,6 +194,132 @@ describe('createOpeningStocktake (#245)', () => {
       const { documentId } = await withCompany(s.companyId, () => createOpeningStocktake(s.shopId, { actorId: ceo }));
       const self = await submitAndApprove(lapDuyet.token, lapDuyet.token, documentId);
       expect([self.status, self.body.code]).toEqual([409, 'second_person_required']);
+    });
+  });
+
+  describe('giá vốn đầu kỳ (Documents/21 §15.2, 25 §7.1; Thành chốt 03/12/2026)', () => {
+    const avgOf = async (companyId: string, variantId: string) =>
+      (
+        await testPool().query<{ avg_cost: string }>('select avg_cost from product.stock_levels where company_id = $1 and variant_id = $2', [
+          companyId,
+          variantId,
+        ])
+      ).rows[0]?.avg_cost;
+    type Line = { variantId: string; unitCost: number | null };
+    const costs = (lines: Line[]) => new Map(lines.map((l) => [l.variantId, l.unitCost]));
+
+    it('phiếu mới lập điền sẵn giá vốn bình quân nếu > 0; SKU chưa có giá để trống', async () => {
+      const s = await setup();
+      const { documentId } = await withCompany(s.companyId, () => createOpeningStocktake(s.shopId, { actorId: null }));
+      const doc = (await inv(s.ceo.token).get(`/documents/${documentId}`)).body;
+      const c = costs(doc.lines);
+      expect([c.get(s.v1), c.get(s.v2)]).toEqual([50000, null]);
+    });
+
+    it('gửi duyệt khi dòng đếm > 0 thiếu giá: 422 lines.<i>.unitCost; dòng đếm 0 không cần giá', async () => {
+      const s = await setup();
+      const v3 = (await createVariant(s.companyId)).variantId;
+      const { documentId } = await withCompany(s.companyId, () => createOpeningStocktake(s.shopId, { actorId: null }));
+      const doc = (await inv(s.ceo.token).get(`/documents/${documentId}`)).body;
+      const saved = await inv(s.ceo.token).put(`/documents/${documentId}`, {
+        note: doc.note,
+        lines: [
+          { variantId: s.v1, counted: 7 },
+          { variantId: s.v2, counted: 4 },
+          { variantId: v3, counted: 0 },
+        ],
+        version: doc.version,
+      });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      const sent = await inv(s.ceo.token).post(`/documents/${documentId}/submit`, { version: saved.body.version });
+      expect([sent.status, sent.body.code]).toEqual([422, 'validation_failed']);
+      const i2 = saved.body.lines.findIndex((l: Line) => l.variantId === s.v2);
+      expect(Object.keys(sent.body.errors)).toEqual([`lines.${i2}.unitCost`]);
+      expect((await inv(s.ceo.token).get(`/documents/${documentId}`)).body.status).toBe('draft');
+    });
+
+    it('ghi sổ: SKU chưa có tồn lấy đúng giá nhập; SKU có tồn tính bình quân phần tăng; đếm thiếu giữ giá vốn', async () => {
+      const s = await setup();
+      const v3 = (await createVariant(s.companyId)).variantId;
+      await receive(s.companyId, v3, 10, 30000);
+      const { documentId } = await withCompany(s.companyId, () => createOpeningStocktake(s.shopId, { actorId: null }));
+      const doc = (await inv(s.ceo.token).get(`/documents/${documentId}`)).body;
+      const counted = (
+        await inv(s.ceo.token).put(`/documents/${documentId}`, {
+          note: doc.note,
+          lines: [
+            // 7 @ 50000 + 3 @ 60000 → 53000
+            { variantId: s.v1, counted: 10, unitCost: 60000 },
+            { variantId: s.v2, counted: 5, unitCost: 12000 },
+            // đếm thiếu: giá nhập không vào giá vốn
+            { variantId: v3, counted: 4, unitCost: 99000 },
+          ],
+          version: doc.version,
+        })
+      ).body;
+      const sent = (await inv(s.ceo.token).post(`/documents/${documentId}/submit`, { version: counted.version })).body;
+      const ok = await inv(s.ceo.token).post(`/documents/${documentId}/approve`, { version: sent.version });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect([await avgOf(s.companyId, s.v1), await avgOf(s.companyId, s.v2), await avgOf(s.companyId, v3)]).toEqual([
+        '53000.00',
+        '12000.00',
+        '30000.00',
+      ]);
+      const c = costs(ok.body.lines);
+      expect([c.get(s.v1), c.get(s.v2)]).toEqual([60000, 12000]);
+    });
+
+    it('PUT bỏ trường giữ giá đang lưu, null xoá giá; người không có quyền xem giá vốn không xoá được giá', async () => {
+      const s = await setup();
+      const { documentId } = await withCompany(s.companyId, () => createOpeningStocktake(s.shopId, { actorId: null }));
+      let doc = (await inv(s.ceo.token).get(`/documents/${documentId}`)).body;
+      doc = (
+        await inv(s.ceo.token).put(`/documents/${documentId}`, {
+          note: doc.note,
+          lines: [
+            { variantId: s.v1, counted: 7 },
+            { variantId: s.v2, counted: 2, unitCost: 15000 },
+          ],
+          version: doc.version,
+        })
+      ).body;
+      expect([costs(doc.lines).get(s.v1), costs(doc.lines).get(s.v2)]).toEqual([50000, 15000]);
+      const role = await createCustomRole(s.companyId, ['inventory.stock.view', 'inventory.receipt.create']);
+      const noCost = await addMember(s.companyId, role);
+      const blind = await inv(noCost.token).put(`/documents/${documentId}`, {
+        note: doc.note,
+        lines: [
+          { variantId: s.v1, counted: 7, unitCost: null },
+          { variantId: s.v2, counted: 2, unitCost: null },
+        ],
+        version: doc.version,
+      });
+      expect(blind.status, JSON.stringify(blind.body)).toBe(200);
+      doc = (await inv(s.ceo.token).get(`/documents/${documentId}`)).body;
+      expect([costs(doc.lines).get(s.v1), costs(doc.lines).get(s.v2)]).toEqual([50000, 15000]);
+      doc = (
+        await inv(s.ceo.token).put(`/documents/${documentId}`, {
+          note: doc.note,
+          lines: [
+            { variantId: s.v1, counted: 7, unitCost: null },
+            { variantId: s.v2, counted: 2 },
+          ],
+          version: doc.version,
+        })
+      ).body;
+      expect([costs(doc.lines).get(s.v1), costs(doc.lines).get(s.v2)]).toEqual([null, 15000]);
+    });
+
+    it('phiếu kiểm kê lập tay bỏ qua unitCost, ghi sổ không đổi giá vốn', async () => {
+      const s = await setup();
+      const created = (
+        await inv(s.ceo.token).post('/documents', { type: 'stocktake', area: 'stock', note: '', lines: [{ variantId: s.v1, counted: 9, unitCost: 1 }] })
+      ).body;
+      expect(created.lines[0].unitCost).toBeNull();
+      const sent = (await inv(s.ceo.token).post(`/documents/${created.id}/submit`, { version: created.version })).body;
+      const ok = await inv(s.ceo.token).post(`/documents/${created.id}/approve`, { version: sent.version });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect(await avgOf(s.companyId, s.v1)).toBe('50000.00');
     });
   });
 });

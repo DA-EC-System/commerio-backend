@@ -1128,6 +1128,13 @@
       "when": 1796295959832,
       "tag": "20261203110559_bieu-phi-mau-quyen-du-lieu",
       "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1796304458830,
+      "tag": "20261203132738_quyen-kho-xem-gia-von",
+      "breakpoints": true
     }
   ]
 }
