@@ -1161,37 +1161,6 @@ export const SetupBody = z
 
 export const ShopSetupPreview = z
   .object({
-    suggestions: z.array(
-      z
-        .object({
-          externalSkuId: z.string(),
-          title: z.string(),
-          match: z.enum(['sku', 'name', 'none']).meta({ description: '`sku`: SKU trùng; `name`: tên giống từ 0.4; `none`: không tìm được (21 §18.7.5)' }),
-          score: z.number().min(0).max(1).nullable().meta({ description: 'Độ giống tên, chỉ có khi `match = name`' }),
-          variantId: z.uuid().nullable(),
-          sku: z.string().nullable(),
-          available: z.number().int().nullable(),
-          platformStock: z.number().int(),
-          imageUrl: z.string().nullable().meta({
-            description:
-              'URL ảnh đầu tiên của sản phẩm trên sàn, chỉ để hiện; null khi sàn không trả hoặc BE không đọc được (vd quá 50 sản phẩm phải đọc chi tiết, đọc chi tiết lỗi). URL ảnh có thể hết hạn: không lưu (21 §18.7.5)',
-          }),
-          status: z.enum(['live', 'review', 'rejected', 'hold', 'inactive']).meta({
-            description: 'Trạng thái sản phẩm trên sàn đã chuẩn hoá: `live` đang bán, `review` chờ sàn duyệt, `rejected` sàn từ chối, `hold` sàn khoá, `inactive` người bán tắt hoặc nháp (21 §18.7.5)',
-          }),
-          canCreate: z.boolean().meta({ description: 'Tạo được SKU kho từ SKU sàn này (#500, 21 §18.7.5)' }),
-          cannotCreateReason: z.enum(['no_seller_sku', 'sku_too_long', 'sku_taken', 'no_permission']).nullable().meta({
-            description:
-              'Lý do không tạo được, có khi và chỉ khi `canCreate = false`: sàn chưa có SKU người bán, SKU quá 50 ký tự, SKU đã là SKU kho, thiếu `catalog.product.manage`',
-          }),
-        })
-        .strict(),
-    ),
-    unmatchedRemote: z.number().int().meta({ description: 'Số dòng `match = none` (21 §18.7.5)' }),
-    nameMatchSkipped: z.boolean().meta({
-      description:
-        '`true` khi BE bỏ ghép theo tên vì gian hàng quá lớn (số cặp SKU sàn chưa ghép × biến thể còn lại vượt 1.000.000, hoặc hơn 50.000 cặp qua ngưỡng) hoặc so tên quá 10 giây: dòng không trùng SKU đều `none`, người dùng tự chọn biến thể',
-    }),
     proposedCutoffAt: iso.meta({ description: 'Mốc kéo đơn BE sẽ đặt nếu xác nhận ngay với `push`; FE chỉ hiện (21 §18.6.2, §18.7.6)' }),
     firstShopOfCompany: z.boolean().meta({
       description: 'Công ty chưa có gian hàng nào xong thiết lập (có mốc, không chờ kiểm kê). `true` thì chỉ chọn được `stocktake`',

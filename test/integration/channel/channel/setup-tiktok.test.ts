@@ -5,7 +5,6 @@ import { inspect } from 'node:util';
 import { Decimal } from 'decimal.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ShopSetupPreview } from '#src/modules/channel/channel/api/schemas.ts';
 import { registerAdapter, resetAdapters } from '#src/modules/channel/channel/service/marketplaces/index.ts';
 import { createTiktokAdapter } from '#src/modules/channel/channel/service/marketplaces/tiktok.ts';
 import { setStocktakePort } from '#src/modules/channel/channel/service/stocktake-port.ts';
@@ -14,6 +13,7 @@ import { AppError } from '#src/shared/errors/app-error.ts';
 import { logger } from '#src/shared/logger.ts';
 import { createCompany } from '../../helpers/company.ts';
 import { testApp } from '../../helpers/http.ts';
+import { setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const config = { appKey: 'tk', appSecret: 'ts', serviceId: undefined, apiUrl: 'https://open.tiktok.test', authUrl: 'https://auth.tiktok.test' };
 const ok = (data: unknown) => new Response(JSON.stringify({ code: 0, message: 'Success', request_id: 'r', data }), { status: 200 });
@@ -136,24 +136,29 @@ describe('thiết lập gian hàng TikTok: SKU có sẵn trên shop (#282)', () 
       vi.spyOn(logger, level).mockImplementation(((...args: unknown[]) => void logged.push(args)) as never),
     );
     fetchFn.mockClear();
-    const res = await auth(request(testApp()).get(`/api/v1/channel/shops/${shop.id}/setup`));
+    // Lần đọc trọn của bản sao SKU sàn (bước Liên kết SKU sàn, việc nền #361); GET, POST /setup đọc bản sao.
+    await syncRemoteSkus(company.companyId, shop.id);
+    const preview = await auth(request(testApp()).get(`/api/v1/channel/shops/${shop.id}/setup`));
+    const body = await setupCandidatesAs(company.ceo.token, company.companyId, shop.id);
     spies.forEach((s) => s.mockRestore());
 
-    expect(res.status).toBe(200);
-    const body = ShopSetupPreview.parse(res.body);
+    expect(preview.status).toBe(200);
     // AC-3: hai trang, trang sau gửi `page_token` của trang trước.
     const searches = fetchFn.mock.calls.map(([u]) => new URL(String(u))).filter((u) => u.pathname === '/product/202502/products/search');
     expect(searches.map((u) => u.searchParams.get('page_token'))).toEqual([null, 'p2']);
     expect(searches.every((u) => u.searchParams.get('shop_cipher') === cipher)).toBe(true);
-    // Get Product: sản phẩm nhiều SKU trước (nhãn biến thể), rồi sản phẩm một SKU (ảnh); không gọi sản phẩm đã xoá, sản
-    // phẩm mà mọi SKU trùng SKU Commerio ("Cốc trắng bản cũ": ghép theo SKU, không cần nhãn).
+    // Get Product (lần đọc trọn của bản sao đọc nhãn, ảnh mọi sản phẩm): sản phẩm nhiều SKU trước (nhãn biến thể), rồi sản
+    // phẩm một SKU (ảnh); không gọi sản phẩm đã xoá.
     expect(detailCalls()).toEqual([
       '/product/202309/products/1738338487553328657',
       '/product/202309/products/1738350612753122833',
       '/product/202309/products/1738417412913137169',
+      '/product/202309/products/1738417412913137171',
     ]);
+    // Bản sao xếp theo tên trên sàn, không theo thứ tự sàn trả: so theo mã SKU.
+    const rows = [...body.suggestions].sort((a, b) => a.externalSkuId.localeCompare(b.externalSkuId));
     // Ảnh đầu tiên (`main_images[0].urls[0]`), sản phẩm không có ảnh thì null; trạng thái sàn đã chuẩn hoá.
-    expect(body.suggestions.map((s) => [s.imageUrl, s.status])).toEqual([
+    expect(rows.map((s) => [s.imageUrl, s.status])).toEqual([
       ['https://p16-oec-va.ibyteimg.com/mug.jpeg', 'live'],
       ['https://p16-oec-va.ibyteimg.com/mug.jpeg', 'live'],
       [null, 'live'],
@@ -161,7 +166,7 @@ describe('thiết lập gian hàng TikTok: SKU có sẵn trên shop (#282)', () 
       [null, 'live'],
     ]);
     // AC-1: mọi SKU còn trên shop (bỏ sản phẩm đã xoá), `externalSkuId` là `skus[].id`; SKU của sản phẩm nhiều SKU có tiêu đề riêng.
-    expect(body.suggestions.map((s) => [s.externalSkuId, s.title, s.platformStock])).toEqual([
+    expect(rows.map((s) => [s.externalSkuId, s.title, s.platformStock])).toEqual([
       ['1738338453674427921', 'Cốc sứ có quai 350ml - Trắng', 14],
       ['1738338453674493457', 'Cốc sứ có quai 350ml - Đen', 0],
       ['1738350612634830353', 'Sandbox Default Test Product 1G', 198],
@@ -169,18 +174,19 @@ describe('thiết lập gian hàng TikTok: SKU có sẵn trên shop (#282)', () 
       ['1738417427328763411', 'Cốc trắng bản cũ', 2],
     ]);
     // AC-2: `seller_sku` trùng SKU Commerio thì gợi ý đúng biến thể; tiêu đề có nhãn thì ghép theo tên được.
-    expect(body.suggestions[0]).toMatchObject({ match: 'sku', variantId: mugWhite.id, sku: 'CM-TEST-MUG-TRANG', available: 9, score: null });
-    expect(body.suggestions[1]).toMatchObject({ match: 'name', variantId: mugBlack.id });
+    expect(rows[0]).toMatchObject({ match: 'sku', variantId: mugWhite.id, sku: 'CM-TEST-MUG-TRANG', available: 9, score: null });
+    expect(rows[1]).toMatchObject({ match: 'name', variantId: mugBlack.id });
     // Mỗi biến thể gợi ý cho tối đa một dòng (gửi lại nguyên gợi ý không bị 422 `decisions.<i>`).
-    expect(body.suggestions.slice(2).map((s) => [s.match, s.variantId])).toEqual([['none', null], ['none', null], ['none', null]]);
+    expect(rows.slice(2).map((s) => [s.match, s.variantId])).toEqual([['none', null], ['none', null], ['none', null]]);
     expect(body.unmatchedRemote).toBe(3);
     // AC-4: token thô, token đã gói, cipher không có trong response hay log.
     const leak = new RegExp(`${ACCESS}|${cipher}|tts1\\.`);
-    expect(JSON.stringify(res.body)).not.toMatch(leak);
+    expect(JSON.stringify(preview.body)).not.toMatch(leak);
+    expect(JSON.stringify(body)).not.toMatch(leak);
     expect(inspect(logged, { depth: 6 })).not.toMatch(leak);
   });
 
-  it('hoàn tất thiết lập: `decisions` không đọc nhãn biến thể; `externalSkuIds` cũ vẫn đọc (review chéo I-2)', async () => {
+  it('hoàn tất thiết lập đọc bản sao: `decisions` hay `externalSkuIds` cũ đều không gọi TikTok', async () => {
     // Cổng kiểm kê ném 503 sau bước đọc gợi ý: thiết lập lùi lại, gian hàng vẫn `connecting` nên gọi lần hai được (#245
     // làm cổng thật; trước đó cổng tạm trả 501 nên test này không đi tới bước đẩy giá).
     setStocktakePort({
@@ -190,13 +196,8 @@ describe('thiết lập gian hàng TikTok: SKU có sẵn trên shop (#282)', () 
     const finish = (body: object) =>
       auth(request(testApp()).post(`/api/v1/channel/shops/${appShopId}/setup`)).send({ openingStock: 'stocktake', ...body });
     fetchFn.mockClear();
-    await finish({ decisions: [{ externalSkuId: '1738338453674427921', variantId: mugWhite.id }] });
-    expect(fetchFn.mock.calls.some(([u]) => new URL(String(u)).pathname === '/product/202502/products/search')).toBe(true);
-    expect(detailCalls()).toEqual([]);
-    // Adapter mới (bộ nhớ đệm trống) để thấy lời gọi đọc nhãn.
-    registerAdapter('tiktok', createTiktokAdapter(config, fetchFn));
-    fetchFn.mockClear();
-    await finish({ externalSkuIds: ['1738338453674427921'] });
-    expect(detailCalls()[0]).toBe('/product/202309/products/1738338487553328657');
+    expect((await finish({ decisions: [{ externalSkuId: '1738338453674427921', variantId: mugWhite.id }] })).status).toBe(503);
+    expect((await finish({ externalSkuIds: ['1738338453674427921'] })).status).toBe(503);
+    expect(fetchFn.mock.calls.filter(([u]) => new URL(String(u)).pathname.startsWith('/product/'))).toEqual([]);
   });
 });

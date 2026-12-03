@@ -210,7 +210,7 @@ export function channelRouter(ctx: ModuleContext): Router {
 
   router.get('/shops/:id/setup', connect, validate({ params: ShopParams }), async (_req, res) => {
     const { id } = validated<typeof ShopParams>(res, 'params');
-    res.json(await setup.setupPreview(productPort(ctx), actor(res), id));
+    res.json(await setup.setupPreview(actor(res), id));
   });
 
   // Bản nháp thiết lập (#569, 21 §18.7.5): ghi `openingStock`, `returnWindowDays`, xác nhận bước. `decisions`, `createGroups` ghi qua sku-links.
