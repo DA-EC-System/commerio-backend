@@ -39,7 +39,8 @@ export const TIKTOK_FEE_KIND: Readonly<Record<string, LedgerKind>> = {
   credit_card_handling_fee_amount: 'fee_transaction',
   seller_paylater_handling_fee_amount: 'fee_transaction',
   vn_fix_infrastructure_fee: 'fee_service',
-  fee_per_item_sold_amount: 'fee_service',
+  // Phí cố định mỗi món: loại sổ riêng `fee_per_item` (#381), ứng với `perItemFee` của cấu hình phí
+  fee_per_item_sold_amount: 'fee_per_item',
   mall_service_fee_amount: 'fee_service',
   sfp_service_fee_amount: 'fee_optional',
   voucher_xtra_service_fee_amount: 'fee_optional',
@@ -167,7 +168,7 @@ export function tiktokFeeSample(t: Row, date: string, estimated: boolean): FeeSa
   for (const [field, raw] of Object.entries(breakdown.fee ?? {})) {
     const kind = TIKTOK_FEE_KIND[field];
     if (IGNORED_FEE_FIELDS.has(field) || !kind) continue;
-    if (kind === 'fee_fixed' || kind === 'fee_transaction' || kind === 'fee_service' || kind === 'fee_optional') add(kind, tiktokAmount(raw, where(field)));
+    if (kind === 'fee_fixed' || kind === 'fee_transaction' || kind === 'fee_service' || kind === 'fee_optional' || kind === 'fee_per_item') add(kind, tiktokAmount(raw, where(field)));
   }
   for (const field of WITHHOLDING_FIELDS) add('withholding_tax', tiktokAmount(breakdown.tax?.[field], where(`tax.${field}`)));
   return {

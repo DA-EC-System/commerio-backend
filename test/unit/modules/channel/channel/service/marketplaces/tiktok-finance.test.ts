@@ -27,6 +27,7 @@ const oasOrder = {
       transaction_fee_amount: '-12',
       vn_fix_infrastructure_fee: '3',
       mall_service_fee_amount: '4',
+      fee_per_item_sold_amount: '8',
       voucher_xtra_service_fee_amount: '10',
       affiliate_commission_amount: '5',
       affiliate_commission_amount_before_pit: '6',
@@ -48,6 +49,7 @@ describe('tiktokStatementRows', () => {
       transaction_fee_amount: ['-12', 'fee_transaction'],
       vn_fix_infrastructure_fee: ['-3', 'fee_service'],
       mall_service_fee_amount: ['-4', 'fee_service'],
+      fee_per_item_sold_amount: ['-8', 'fee_per_item'],
       voucher_xtra_service_fee_amount: ['-10', 'fee_optional'],
       affiliate_commission_amount: ['-5', 'fee_optional'],
       some_new_fee_amount: ['-1', null],
@@ -102,7 +104,7 @@ describe('tiktokFeeSample', () => {
       commissionBase: '200',
       transactionBase: '200',
       itemCount: null,
-      fees: { fee_fixed: '20', fee_transaction: '12', fee_service: '7', fee_optional: '15', withholding_tax: '3' },
+      fees: { fee_fixed: '20', fee_transaction: '12', fee_service: '7', fee_optional: '15', fee_per_item: '8', withholding_tax: '3' },
       estimated: false,
     });
   });

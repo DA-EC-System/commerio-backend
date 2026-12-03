@@ -36,6 +36,16 @@ describe('suggestFeeConfig', () => {
     expect(s.servicePct).toBe(0.67);
   });
 
+  it('fee_per_item: tổng phí chia tổng số món, cộng vào perItemFee; không vào servicePct', () => {
+    const s = suggestFeeConfig([
+      sample({ externalOrderId: 'A', fees: { fee_per_item: '1000' }, itemCount: 1 }),
+      sample({ externalOrderId: 'B', fees: { fee_per_item: '3000' }, itemCount: 3 }),
+    ])!;
+    // (1000 + 3000) / 4 món = 1000; không có fee_service nên phần cố định theo đơn là 0.
+    expect(s.perItemFee).toBe(1000);
+    expect(s.servicePct).toBe(0);
+  });
+
   it('độ phân tán: hoa hồng từng đơn lệch quá 1 điểm % thì cảnh báo bán nhiều ngành; có p10, p90, stdev', () => {
     const s = suggestFeeConfig([
       sample({ externalOrderId: 'A', fees: { fee_fixed: '14000' } }),

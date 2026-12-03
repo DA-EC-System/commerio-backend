@@ -6,7 +6,7 @@ import { Decimal } from 'decimal.js';
 import type { LedgerKind } from './ledger.ts';
 
 /** Loại phí có trong cấu hình phí (`fee` của `config_versions`) cộng thuế sàn khấu trừ (để tham khảo). */
-export const SAMPLE_FEE_KINDS = ['fee_fixed', 'fee_transaction', 'fee_service', 'fee_optional', 'withholding_tax'] as const;
+export const SAMPLE_FEE_KINDS = ['fee_fixed', 'fee_transaction', 'fee_service', 'fee_optional', 'fee_per_item', 'withholding_tax'] as const;
 export type SampleFeeKind = (typeof SAMPLE_FEE_KINDS)[number];
 
 /**
@@ -46,7 +46,7 @@ export interface FeeSuggestion {
   transactionPct: number;
   servicePct: number;
   optionalPct: number;
-  /** Phí cố định mỗi món (đồng), từ phần cố định của `fee_service` mỗi đơn. */
+  /** Phí cố định mỗi món (đồng): `fee_per_item` chia tổng số món, cộng phần cố định của `fee_service` mỗi đơn chia số món trung bình. */
   perItemFee: number;
   /** Thuế sàn khấu trừ trên cơ sở hoa hồng, để so với `tax_rules`; không thuộc cấu hình phí. */
   withholdingPct: number;
@@ -78,7 +78,8 @@ const feeOf = (s: FeeSample, k: SampleFeeKind) => new Decimal(s.fees[k] ?? 0).ab
  * Gợi ý từ tối đa `n` mẫu mới nhất (theo `date`). Mỗi loại: `pct = Σ|phí| / Σ cơ sở × 100` trên cả lô (tổng, không trung
  * bình từng đơn, để đơn nhỏ không kéo lệch). Phí giao dịch dùng `transactionBase` khi có. `fee_service` gồm phần cố định
  * mỗi đơn (TikTok `vn_fix_infrastructure_fee` 3.000đ) và phần theo % (Mall): phần cố định = trung vị `fee_service` mỗi đơn,
- * `perItemFee` = phần đó chia số món trung bình; phần vượt trung vị tính thành `servicePct`. Không có mẫu hợp lệ thì null.
+ * `perItemFee` = phần đó chia số món trung bình, cộng `fee_per_item` (sàn tính theo món, #381) chia tổng số món; phần vượt
+ * trung vị tính thành `servicePct`. Không có mẫu hợp lệ thì null.
  */
 export function suggestFeeConfig(samples: readonly FeeSample[], n = DEFAULT_SAMPLE_SIZE): FeeSuggestion | null {
   const usable = samples
@@ -94,7 +95,10 @@ export function suggestFeeConfig(samples: readonly FeeSample[], n = DEFAULT_SAMP
 
   const services = usable.map((s) => feeOf(s, 'fee_service').toNumber()).sort((a, b) => a - b);
   const fixedPerOrder = new Decimal(quantile(services, 0.5));
-  const meanItems = usable.reduce((acc, s) => acc + (s.itemCount && s.itemCount > 0 ? s.itemCount : 1), 0) / usable.length;
+  const itemsOf = (s: FeeSample) => (s.itemCount && s.itemCount > 0 ? s.itemCount : 1);
+  const totalItems = usable.reduce((acc, s) => acc + itemsOf(s), 0);
+  const meanItems = totalItems / usable.length;
+  const perItemFromItems = sum((s) => feeOf(s, 'fee_per_item')).div(totalItems);
   const serviceOverFixed = sum((s) => Decimal.max(feeOf(s, 'fee_service').minus(fixedPerOrder), 0));
 
   const perOrder = (k: 'fee_fixed' | 'fee_transaction' | 'fee_optional') =>
@@ -122,7 +126,7 @@ export function suggestFeeConfig(samples: readonly FeeSample[], n = DEFAULT_SAMP
     transactionPct: pct2(pctOver(sum((s) => feeOf(s, 'fee_transaction')), transactionBase)),
     servicePct: pct2(pctOver(serviceOverFixed, commissionBase)),
     optionalPct: pct2(pctOver(sum((s) => feeOf(s, 'fee_optional')), commissionBase)),
-    perItemFee: fixedPerOrder.div(meanItems).toDecimalPlaces(0).toNumber(),
+    perItemFee: fixedPerOrder.div(meanItems).plus(perItemFromItems).toDecimalPlaces(0).toNumber(),
     withholdingPct: pct2(pctOver(sum((s) => feeOf(s, 'withholding_tax')), commissionBase)),
     spread,
     warnings,
