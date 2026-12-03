@@ -735,12 +735,12 @@ export function registerChannelOpenApi(registry: OpenAPIRegistry): void {
   registry.registerPath({
     method: 'get',
     path: '/shops/:id/setup',
-    summary: 'Gợi ý ghép listing có sẵn khi thiết lập lần đầu (§18.2)',
+    summary: 'Trạng thái thiết lập lần đầu: mốc kéo đơn, gian hàng đầu tiên, nháp (21 §18.7.5)',
     description:
-      'Cần `channel.shop.connect`. Mọi SKU người bán trên sàn (sàn chưa đọc được cả gian hàng thì chỉ SKU trùng SKU Commerio), mỗi dòng `match` `sku` / `name` (tên giống từ 0.4 theo pg_trgm, kèm `score`) / `none`; biến thể lưu trữ hay đã có listing ở gian hàng không được gợi ý; SKU sàn trùng tiêu đề với SKU khác (một sản phẩm nhiều SKU) hoặc không có SKU người bán không được gợi ý theo tên (21 §18.7.5). `proposedCutoffAt`, `firstShopOfCompany` (§18.6.2). Gian hàng không ở `connecting`: 409 `invalid_transition`. Gian hàng vượt giới hạn đọc của sàn: 409 `marketplace_rejected` `too_many_products`.',
+      'Cần `channel.shop.connect`. Chỉ đọc DB, không gọi sàn: `proposedCutoffAt`, `firstShopOfCompany` (§18.6.2), `draft` (kèm `changed` so `baseline` với bản sao SKU sàn), `draftVersion`. Danh sách SKU sàn và gợi ý ghép ở `GET /shops/:id/remote-products` (§18.12). Gian hàng không ở `connecting`: 409 `invalid_transition`; mất token: 409 `shop_not_connected`.',
     security: bearer,
     request: { params: ShopParams },
-    responses: { 200: { description: 'Gợi ý', ...json(ShopSetupPreview) }, ...onShop },
+    responses: { 200: { description: 'Trạng thái thiết lập', ...json(ShopSetupPreview) }, ...onShop },
   });
   registry.registerPath({
     method: 'put',
@@ -761,13 +761,13 @@ export function registerChannelOpenApi(registry: OpenAPIRegistry): void {
     path: '/shops/:id/setup',
     summary: 'Hoàn tất thiết lập lần đầu (§18.2)',
     description:
-      'Cần `channel.shop.connect`. **Body `{ draftVersion }`** (21 §18.7.5): BE đọc nháp đã lưu (`PUT /setup/draft`, `POST sku-links`), cần đủ ba mốc xác nhận (thiếu: 409 `setup_draft_incomplete` kèm `missing`; `draftVersion` khác: 409 `version_conflict` kèm `current: { draft, draftVersion }`), rồi chạy mọi luật dưới đây trên nội dung nháp (`decisions` kể cả `unmanaged`, `createGroups` theo từng sản phẩm sàn, `openingStock`, `returnWindowDays`; lỗi 422 mang khoá `decisions.<i>` theo thứ tự trong nháp) và xoá nháp khi xong. Body cũ (không có `draftVersion`, bỏ ở PR sau của #569): tạo listing `live` theo `decisions` (hoặc `externalSkuIds` cũ), mốc kéo đơn = lúc gọi (`orderCutoffAt` trong body bị bỏ qua, §18.7.6), gian hàng `connecting → active`, xếp lượt kéo đơn còn mở; lúc này chỉ đẩy giá, tồn đẩy sau lượt đó (`Shop.setup`). `stocktake`: lập phiếu kiểm kê đầu kỳ, gian hàng ở chế độ chờ kiểm kê (`openingStocktake`). Sai: 422 `errors.openingStock` (gian hàng đầu tiên của công ty gửi `push`; công ty đang chờ phiếu đầu kỳ khác), `errors.decisions` (gửi cả `externalSkuIds`), `errors["decisions.<i>"]` (SKU không có trong gợi ý, SKU sàn chưa có SKU người bán, lặp, biến thể không thuộc công ty, lưu trữ, đã ghép ở gian hàng; tối đa 10000 dòng). Kiểm lại dưới khoá của công ty nên hai lần thiết lập cùng công ty chạy lần lượt, `errors.externalSkuIds`, `errors.returnWindowDays` (sàn `capabilities.returnWindow = days`: số nguyên 1–60, bắt buộc, thiếu hoặc `null` cũng lỗi; sàn `platform_status` bỏ qua, lưu null).',
+      'Cần `channel.shop.connect`. **Body `{ draftVersion }`** (21 §18.7.5): BE đọc nháp đã lưu (`PUT /setup/draft`, `POST sku-links`), cần đủ ba mốc xác nhận (thiếu: 409 `setup_draft_incomplete` kèm `missing`; SKU sàn đọc từ bản sao `remote_skus`, không gọi sàn; chưa có bản sao: 409 `remote_skus_not_synced`, BE xếp lượt tải nền; `draftVersion` khác: 409 `version_conflict` kèm `current: { draft, draftVersion }`), rồi chạy mọi luật dưới đây trên nội dung nháp (`decisions` kể cả `unmanaged`, `createGroups` theo từng sản phẩm sàn, `openingStock`, `returnWindowDays`; lỗi 422 mang khoá `decisions.<i>` theo thứ tự trong nháp) và xoá nháp khi xong. Body cũ (không có `draftVersion`, bỏ ở PR sau của #569): tạo listing `live` theo `decisions` (hoặc `externalSkuIds` cũ), mốc kéo đơn = lúc gọi (`orderCutoffAt` trong body bị bỏ qua, §18.7.6), gian hàng `connecting → active`, xếp lượt kéo đơn còn mở; lúc này chỉ đẩy giá, tồn đẩy sau lượt đó (`Shop.setup`). `stocktake`: lập phiếu kiểm kê đầu kỳ, gian hàng ở chế độ chờ kiểm kê (`openingStocktake`). Sai: 422 `errors.openingStock` (gian hàng đầu tiên của công ty gửi `push`; công ty đang chờ phiếu đầu kỳ khác), `errors.decisions` (gửi cả `externalSkuIds`), `errors["decisions.<i>"]` (SKU không có trong gợi ý, SKU sàn chưa có SKU người bán, lặp, biến thể không thuộc công ty, lưu trữ, đã ghép ở gian hàng; tối đa 10000 dòng). Kiểm lại dưới khoá của công ty nên hai lần thiết lập cùng công ty chạy lần lượt, `errors.externalSkuIds`, `errors.returnWindowDays` (sàn `capabilities.returnWindow = days`: số nguyên 1–60, bắt buộc, thiếu hoặc `null` cũng lỗi; sàn `platform_status` bỏ qua, lưu null).',
     security: bearer,
     request: { params: ShopParams, body: json(SetupBody) },
     responses: {
       200: { description: 'Kết quả', ...json(ShopSetupResult) },
       ...onShop,
-      409: problemResponse('`invalid_transition`, `shop_not_connected`, `version_conflict`'),
+      409: problemResponse('`invalid_transition`, `shop_not_connected`, `version_conflict`, `setup_draft_incomplete`, `remote_skus_not_synced`'),
       501: problemResponse(
         '`not_implemented` kèm `issue`, `owner`: `stocktake` khi chưa có cổng lập phiếu kiểm kê (commerio-backend#245, Bình); không ghi gì, gian hàng vẫn `connecting` (21 §18.7.9)',
       ),

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { Decimal } from 'decimal.js';
-import { ShopSetupPreview, ShopSetupResult } from '#src/modules/channel/channel/api/schemas.ts';
+import { ShopSetupResult } from '#src/modules/channel/channel/api/schemas.ts';
 import { priceFilter, targetForPrice } from '#src/modules/channel/channel/domain/price-filter.ts';
 import type { RemoteSku } from '#src/modules/channel/channel/service/marketplaces/common.ts';
 import { registerAdapter, resetAdapters } from '#src/modules/channel/channel/service/marketplaces/index.ts';
@@ -14,7 +14,7 @@ import { addMember, createCompany, createCustomRole } from '../../helpers/compan
 import { createVariant } from '../../helpers/catalog.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter } from './helpers.ts';
+import { fakeAdapter, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const sku = (id: string, productId: string, sellerSku: string, title: string, extra: Partial<RemoteSku> = {}): RemoteSku => ({
   externalProductId: productId,
@@ -62,10 +62,11 @@ async function connectingShop(c: Company, token = c.ceo.token, withActive = true
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   expect(res.status).toBe(201);
   const shopId = res.body.shop.id as string;
+  await syncRemoteSkus(c.companyId, shopId);
   const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
   return {
     shopId,
-    preview: () => auth(app().get(`/api/v1/channel/shops/${shopId}/setup`)),
+    candidates: () => setupCandidatesAs(token, c.companyId, shopId),
     setup: (body: object) =>
       auth(app().post(`/api/v1/channel/shops/${shopId}/setup`)).send({ openingStock: 'push', returnWindowDays: 7, ...body }),
   };
@@ -109,10 +110,8 @@ describe('canCreate trong gợi ý (AC-1)', () => {
       sku('n3', `r-${t}`, `L${'x'.repeat(50)}`, 'SKU dài'),
       sku('n4', `s-${t}`, `ARC-${t}`, 'Đã lưu trữ'),
     ];
-    const { preview } = await connectingShop(c);
-    const res = await preview();
-    expect(res.status).toBe(200);
-    const body = ShopSetupPreview.parse(res.body);
+    const { candidates } = await connectingShop(c);
+    const body = await candidates();
     const by = new Map(body.suggestions.map((i) => [i.externalSkuId, i]));
     expect(by.get('n1')).toMatchObject({ match: 'none', canCreate: true, cannotCreateReason: null });
     expect(by.get('n2')).toMatchObject({ canCreate: false, cannotCreateReason: 'no_seller_sku' });
@@ -125,8 +124,8 @@ describe('canCreate trong gợi ý (AC-1)', () => {
     const t = tag();
     await createVariant(c.companyId, { sku: `HAS-${t}` });
     remote = [sku('m1', `p-${t}`, `HAS-${t}`, 'Có sẵn')];
-    const { preview } = await connectingShop(c);
-    const item = ShopSetupPreview.parse((await preview()).body).suggestions[0]!;
+    const { candidates } = await connectingShop(c);
+    const item = (await candidates()).suggestions[0]!;
     expect(item).toMatchObject({ match: 'sku', canCreate: false, cannotCreateReason: 'sku_taken' });
   });
 });
@@ -184,8 +183,8 @@ describe('POST /setup với dòng create (AC-2, AC-3, AC-7, AC-10, AC-11)', () =
     const { rows } = await testPool().query('select name, code from product.products where id = $1', [existing.productId]);
     remote = [sku('c1', `p-${t}`, rows[0].code, rows[0].name)];
     // SKU người bán trùng mã cha có sẵn (không trùng SKU) để thử cả hậu tố mã cha `-2`.
-    const { preview, setup } = await connectingShop(c);
-    expect(ShopSetupPreview.parse((await preview()).body).suggestions[0]).toMatchObject({ match: 'name', canCreate: true });
+    const { candidates, setup } = await connectingShop(c);
+    expect((await candidates()).suggestions[0]).toMatchObject({ match: 'name', canCreate: true });
     const r7 = await setup({ decisions: [create('c1')], createGroupId: await groupOf(c.companyId) });
     expect(r7.body).toMatchObject({ created: 1 });
     const [v] = await variantsOf(c.companyId, [rows[0].code]);
@@ -306,7 +305,7 @@ describe('lỗi theo dòng (AC-4, AC-5, AC-6) và quyền', () => {
     expect((await first.setup({ decisions: [create('g1')], createGroupId: await groupOf(c.companyId) })).status).toBe(200);
     const [v] = await variantsOf(c.companyId, [`TWO-${t}`]);
     const second = await connectingShop(c, c.ceo.token, false);
-    const item = ShopSetupPreview.parse((await second.preview()).body).suggestions[0]!;
+    const item = (await second.candidates()).suggestions[0]!;
     expect(item).toMatchObject({ match: 'sku', variantId: v.id, canCreate: false });
     const res = await second.setup({ decisions: [create('g1')], createGroupId: await groupOf(c.companyId) });
     expect(res.status).toBe(422);
@@ -320,8 +319,8 @@ describe('lỗi theo dòng (AC-4, AC-5, AC-6) và quyền', () => {
     remote = [sku('h1', `p-${t}`, `PRM-${t}`, 'Khăn')];
     const roleId = await createCustomRole(c.companyId, ['channel.shop.connect', 'channel.shop.view', 'catalog.product.view']);
     const member = await addMember(c.companyId, roleId);
-    const { shopId, preview, setup } = await connectingShop(c, member.token);
-    const item = ShopSetupPreview.parse((await preview()).body).suggestions[0]!;
+    const { shopId, candidates, setup } = await connectingShop(c, member.token);
+    const item = (await candidates()).suggestions[0]!;
     expect(item).toMatchObject({ canCreate: false, cannotCreateReason: 'no_permission' });
     const res = await setup({ decisions: [create('h1')], createGroupId: await groupOf(c.companyId) });
     expect(res.status).toBe(403);

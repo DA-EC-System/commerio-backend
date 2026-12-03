@@ -11,14 +11,16 @@ import { AppError } from '../../../../shared/errors/app-error.ts';
 import { missingSteps, type SetupDecision, type SetupDraft, changedOf } from '../domain/setup-draft.ts';
 import { returnWindowError, shopMachine } from '../domain/shop.ts';
 import { listListingRows, nameSimilarities } from '../repository/listings.ts';
-import { remoteSkuIdsOf, upsertRemoteSkus } from '../repository/remote-skus.ts';
+import { listRemoteSkuRows, remoteSkuIdsOf, upsertRemoteSkus } from '../repository/remote-skus.ts';
 import { lockCompanySetup, readSetupDraft, setupStateOfCompany, updateShop } from '../repository/shops.ts';
 import { insertListing } from './listing-writes.ts';
-import { saveFullSnapshot } from './remote-skus.ts';
+import { requestRemoteSkusRefresh } from './remote-skus.ts';
+import { refreshState } from '../domain/remote-skus-refresh.ts';
+import type { ShopRow } from '../repository/shops.ts';
 import { stocktakePort } from './stocktake-port.ts';
 import { syncListings } from './listing-sync.ts';
 import { capabilitiesOf } from './marketplaces/index.ts';
-import type { RemoteState } from './marketplaces/common.ts';
+import type { RemoteSku, RemoteState } from './marketplaces/common.ts';
 import { sendOpenOrderPull, startShopJobs } from './shop-jobs.ts';
 import { recordShopTransition } from './shop-transition.ts';
 import { sendSpecFromMatch } from './spec-from-match.ts';
@@ -220,7 +222,7 @@ export async function suggestMatches(
  * (`nameMatchSkipped`). Biến thể lưu trữ hay đã có listing ở gian hàng này không được gợi ý. Sàn
  * chưa có `listSkus` thì chỉ đọc được SKU trùng SKU Commerio (`getSkus`).
  */
-async function suggestions(port: ProductPort, actor: Actor, shopId: string, labels = true) {
+async function suggestions(port: ProductPort, actor: Actor, shopId: string) {
   const inCompany = <T>(fn: () => Promise<T>) => withCompany(actor.companyId, fn);
   const { shop, adapter, accessToken } = await inCompany(async () => {
     const session = await shopSession(shopId);
@@ -232,19 +234,19 @@ async function suggestions(port: ProductPort, actor: Actor, shopId: string, labe
     listed: new Set((await listListingRows(shop.id)).map((l) => l.variantId)),
   }));
   const open = variants.filter((v) => !v.archived && !listed.has(v.id));
-  const startedAt = new Date();
-  const fetched = adapter.listSkus
-    ? // Nhãn biến thể chỉ cần cho SKU ghép theo tên: sản phẩm mà mọi SKU trùng SKU Commerio còn mở thì adapter không đọc nhãn.
-      await onMarketplace(() => adapter.listSkus!(accessToken, { labels, skipSellerSkus: new Set(open.map((v) => v.sku)) }))
-    : open.length
-      ? await onMarketplace(() => adapter.getSkus(accessToken, open.map((v) => v.sku)))
-      : [];
-  const remote = fetched.filter((r) => r.state !== 'deleted');
-  // Bản sao SKU sàn cho trang ghép và số SKU chưa ghép (#220 đợt 2): lưu trọn danh sách vừa đọc, không gọi sàn lần hai.
-  // Bước xem gợi ý (có nhãn) luôn lưu; hoàn tất bằng `decisions` (không nhãn) chỉ lưu khi chưa có bản sao, để không ghi
-  // đè tiêu đề có nhãn biến thể. Sàn chưa có `listSkus` thì chỉ có phần trùng SKU Commerio, lưu phần đó.
-  if (labels || !shop.remoteSkusSyncedAt) {
-    await inCompany(() => (adapter.listSkus ? saveFullSnapshot(shop.id, fetched, startedAt) : upsertRemoteSkus(shop.id, fetched, startedAt)));
+  // Sàn đọc được cả gian hàng (`listSkus`): lấy SKU sàn từ bản sao `remote_skus`, không gọi sàn trong request. Đọc trọn shop
+  // lớn (Lazada lật mọi trang `/products/get`, rồi đọc kho) quá 15 giây FE chờ (staging 03/12/2026, gian hàng thật); bản sao
+  // làm mới ở bước Liên kết SKU sàn (`remote-products`, nút Tải lại) và việc nền (#361). Người dùng đã quyết định trên chính
+  // bản sao này, nháp so `baseline` với nó (`changed`). Sàn chưa có `listSkus` thì chỉ tra SKU trùng SKU Commerio (vài lời
+  // gọi) và lưu phần đó như trước.
+  let remote: RemoteSku[];
+  if (adapter.listSkus) {
+    remote = await snapshotSkus(actor, shop);
+  } else {
+    const startedAt = new Date();
+    const fetched = open.length ? await onMarketplace(() => adapter.getSkus(accessToken, open.map((v) => v.sku))) : [];
+    await inCompany(() => upsertRemoteSkus(shop.id, fetched, startedAt));
+    remote = fetched.filter((r) => r.state !== 'deleted');
   }
 
   const { chosen, taken, nameMatchSkipped } = await inCompany(() => suggestMatches(remote, open));
@@ -275,6 +277,35 @@ async function suggestions(port: ProductPort, actor: Actor, shopId: string, labe
     };
   });
   return { offered, variants, listed, nameMatchSkipped };
+}
+
+/**
+ * SKU sàn của gian hàng từ bản sao `remote_skus` (bản sao không giữ SKU đã xoá). Chưa có bản sao (chưa lần đọc trọn nào
+ * xong) thì xếp lượt tải nền nếu chưa có lượt chờ (giao dịch riêng, để lượt vẫn còn khi request trả lỗi) rồi 409
+ * `remote_skus_not_synced`: hoàn tất trên danh sách rỗng sẽ bỏ sót mọi SKU đang bán.
+ */
+async function snapshotSkus(actor: Actor, shop: ShopRow): Promise<RemoteSku[]> {
+  if (!shop.remoteSkusSyncedAt) {
+    if (refreshState(shop, new Date()).status === 'idle') await withCompany(actor.companyId, () => requestRemoteSkusRefresh(shop));
+    throw new AppError(
+      409,
+      'remote_skus_not_synced',
+      'Commerio đang tải danh sách SKU trên sàn. Mở bước Liên kết SKU sàn, chờ tải xong rồi hoàn tất thiết lập',
+    );
+  }
+  const rows = await withCompany(actor.companyId, () => listRemoteSkuRows(shop.id));
+  return rows.map((r) => ({
+    externalProductId: r.externalProductId,
+    externalSkuId: r.externalSkuId,
+    sellerSku: r.sellerSku,
+    title: r.title,
+    state: r.state,
+    rejectReason: null,
+    quantity: r.quantity,
+    variantLabel: r.variantLabel,
+    imageUrl: r.imageUrl,
+    ...(r.price !== null ? { price: r.price } : {}),
+  }));
 }
 
 interface Picked {
@@ -398,20 +429,33 @@ export async function companySetupState(actor: Actor, shopId: string) {
 
 export const awaitingError = (number: string) => `Công ty đang chờ phiếu kiểm kho đầu kỳ ${number} hoàn thành`;
 
-export async function setupPreview(port: ProductPort, actor: Actor, shopId: string) {
+/**
+ * SKU sàn và gợi ý ghép mà `POST /setup` kiểm `decisions` trên đó (đọc bản sao, `suggestions`), dạng gợi ý của §18.7.5.
+ * Không có route riêng (FE đọc `GET remote-products`, cùng lõi `suggestMatches`); test integration kiểm luật gợi ý qua đây.
+ */
+export async function setupCandidates(port: ProductPort, actor: Actor, shopId: string) {
   const { offered, nameMatchSkipped } = await suggestions(port, actor, shopId);
   const items = offered.map(({ externalProductId: _p, sellerSku: _s, productName: _n, variantLabel: _l, price: _c, ...s }) => s);
+  return { suggestions: items, unmatchedRemote: items.filter((s) => s.match === 'none').length, nameMatchSkipped };
+}
+
+/**
+ * `GET /setup` (21 §18.7.5): mốc kéo đơn dự kiến, gian hàng đầu tiên, nháp. Chỉ đọc DB, không gọi sàn, không tính gợi ý:
+ * danh sách SKU sàn và gợi ý ghép ở `GET remote-products` (§18.12). Kiểm như lúc hoàn tất: gian hàng phải `connecting` còn
+ * token (409 `shop_not_connected`, `invalid_transition`).
+ */
+export async function setupPreview(actor: Actor, shopId: string) {
+  await withCompany(actor.companyId, async () => {
+    const { shop } = await shopSession(shopId);
+    assertTransition(shopMachine, shop.status, 'finish_setup', { actor });
+  });
   const { firstShopOfCompany } = await companySetupState(actor, shopId);
-  const unmatchedRemote = items.filter((s) => s.match === 'none').length;
   // Nháp thiết lập (#569, §18.7.5): `draft` null và `draftVersion` 0 khi chưa có; `changed` so SKU sàn lúc xác nhận với bản vừa đọc.
   const saved = await withCompany(actor.companyId, () => readSetupDraft(shopId));
   const draft = saved?.draft ?? null;
-  // `changed` so với toàn bộ bản sao SKU sàn, không phải phần gợi ý còn đề xuất (lọc SKU đã liên kết sẽ báo "đã xoá" nhầm).
+  // `changed` so với toàn bộ bản sao SKU sàn (lọc SKU đã liên kết sẽ báo "đã xoá" nhầm).
   const remoteSkuIds = draft ? await withCompany(actor.companyId, () => remoteSkuIdsOf(shopId)) : [];
   return {
-    suggestions: items,
-    unmatchedRemote,
-    nameMatchSkipped,
     proposedCutoffAt: new Date(),
     firstShopOfCompany,
     draft: draft ? { ...draft, changed: changedOf(draft.baseline, remoteSkuIds) } : null,
@@ -484,9 +528,8 @@ async function finishSetupWith(
   const wantsCreate = !!input.decisions?.some((d) => d.create);
   // Tạo sản phẩm là việc của catalog (#500): thiếu quyền thì 403, không vòng qua quyền catalog.
   if (wantsCreate && !canManageProducts(actor)) throw new AppError(403, 'forbidden', 'Bạn không có quyền tạo sản phẩm');
-  // `decisions` không dùng tiêu đề hay gợi ý theo tên: không đọc nhãn biến thể (đỡ tới 50 lời gọi sàn, #282 review chéo I-2),
-  // trừ khi có dòng tạo SKU kho: nhãn là giá trị trục của biến thể mới (#500).
-  const candidates = await suggestions(port, actor, shopId, !input.decisions || wantsCreate);
+  // SKU sàn từ bản sao (nhãn biến thể đã có, cần cho dòng tạo SKU kho #500); không gọi sàn trong request.
+  const candidates = await suggestions(port, actor, shopId);
   const { returnWindow } = capabilitiesOf((await withCompany(actor.companyId, () => ownShop(shopId))).platform);
   const { firstShopOfCompany, awaitingStocktake } = await companySetupState(actor, shopId);
   const errors: Record<string, string> = {};
@@ -513,8 +556,8 @@ async function finishSetupWith(
     if (raced) throw new AppError(422, 'validation_failed', 'Dữ liệu không hợp lệ', { errors: { openingStock: raced } });
     const { shop } = await shopSession(shopId);
     const { to } = assertTransition(shopMachine, shop.status, 'finish_setup', { actor });
-    // Hoàn tất từ nháp: `suggestions()` ở trên có thể vừa chạy `reconcileSetupDraft` (SKU sàn mới), và `PUT /setup/draft`
-    // có thể chen vào. Đọc lại dưới khoá dòng gian hàng; lệch thì 409, không hoàn tất trên quyết định đã cũ.
+    // Hoàn tất từ nháp: lượt làm mới bản sao SKU sàn (việc nền, `reconcileSetupDraft`) và `PUT /setup/draft` có thể chen
+    // vào sau khi đọc gợi ý ở trên. Đọc lại dưới khoá dòng gian hàng; lệch thì 409, không hoàn tất trên quyết định đã cũ.
     if (input.draftVersion !== undefined) {
       const locked = await readSetupDraft(shopId, true);
       assertDraftReady(locked ?? { draft: null, version: 0 }, input.draftVersion);
