@@ -154,7 +154,7 @@ describe('GET /finance/orders/profits (§21.1)', () => {
         belowFloor: false,
       },
     ]);
-    expect(body.totals).toEqual({ net: 93000, cogs: -60000, gross: 33000 });
+    expect(body.totals).toEqual({ net: 93000, cogs: -60000, gross: 33000, grossSettled: 0, grossEstimated: 33000 });
     const single = await get(s.ceo, `/orders/${order.orderId}/profit`);
     expect(single.body).toMatchObject({ net: 93000, cogs: -60000, gross: 33000, estimated: true });
   });
@@ -213,7 +213,10 @@ describe('GET /finance/orders/profits (§21.1)', () => {
     });
     const flagged = (await get(s.ceo, `${PERIOD}&belowFloor=true`)).body;
     expect(flagged.items.map((i: { orderId: string }) => i.orderId)).toEqual([low.orderId]);
-    expect(flagged.totals).toEqual({ net: 130000, cogs: -120000, gross: 10000 });
+    expect(flagged.totals).toEqual({ net: 130000, cogs: -120000, gross: 10000, grossSettled: 10000, grossEstimated: 0 });
+    // Tổng tách theo cờ Ước tính của đơn (Documents/21 §21.1, 03/12/2026): low 10.000 + ok 20.000 đã quyết toán;
+    // estimatedLow 86.000 − 120.000 còn ước tính
+    expect((await get(s.ceo, PERIOD)).body.totals).toMatchObject({ gross: -4000, grossSettled: 30000, grossEstimated: -34000 });
     expect((await get(s.ceo, `${PERIOD}&belowFloor=false`)).body.total).toBe(2);
   });
 
@@ -231,7 +234,7 @@ describe('GET /finance/orders/profits (§21.1)', () => {
     expect(res.status).toBe(200);
     const body = OrderProfitPage.parse(res.body);
     expect(body.items[0]).toMatchObject({ net: 186000, cogs: null, gross: null, marginPct: null });
-    expect(body.totals).toEqual({ net: 186000, cogs: null, gross: null });
+    expect(body.totals).toEqual({ net: 186000, cogs: null, gross: null, grossSettled: null, grossEstimated: null });
   });
 
   it('lọc theo ngày giao, gian hàng, thiếu giá vốn; tổng tính trên toàn bộ kết quả lọc, không chỉ trang', async () => {
@@ -249,7 +252,7 @@ describe('GET /finance/orders/profits (§21.1)', () => {
     expect(page1).toMatchObject({ total: 3, page: 1, pageSize: 1 });
     expect(page1.items.map((i: { orderId: string }) => i.orderId)).toEqual([c.orderId]);
     // a: 186.000 / −120.000; b: 186.000 / 0 (thiếu giá vốn); c: 200.000 / −120.000.
-    expect(page1.totals).toEqual({ net: 572000, cogs: -240000, gross: 332000 });
+    expect(page1.totals).toEqual({ net: 572000, cogs: -240000, gross: 332000, grossSettled: 0, grossEstimated: 332000 });
     expect((await get(s.ceo, `${PERIOD}&page=2&pageSize=1`)).body.items[0].orderId).toBe(b.orderId);
 
     const byShop = (await get(s.ceo, `${PERIOD}&shopId=${s.shopId}`)).body;
@@ -263,7 +266,7 @@ describe('GET /finance/orders/profits (§21.1)', () => {
   it('đơn chưa giao kiện nào không có trong danh sách', async () => {
     const s = await setup();
     await createOrder(s.companyId, { lines: [{ variantId: s.variantId, quantity: 1, unitPrice: 100000 }], source: 'marketplace' });
-    expect((await get(s.ceo, PERIOD)).body).toEqual({ items: [], totals: { net: 0, cogs: 0, gross: 0 }, total: 0, page: 1, pageSize: 20 });
+    expect((await get(s.ceo, PERIOD)).body).toEqual({ items: [], totals: { net: 0, cogs: 0, gross: 0, grossSettled: 0, grossEstimated: 0 }, total: 0, page: 1, pageSize: 20 });
   });
 
   it('thiếu kỳ, kỳ ngược, cờ sai trả 422; Sale 403; công ty khác không thấy đơn', async () => {

@@ -11,6 +11,8 @@ export interface DayRow {
   net: string;
   cogs: string;
   cashCollected: string;
+  /** Lãi gộp của dòng thuộc đơn đã quyết toán (`finance.getDailyLedgerFigures`). */
+  profitSettled: string;
   platformFee: string;
   shippingFee: string;
   estimated: boolean;
@@ -31,13 +33,17 @@ export interface ReportFigures {
   cogs: number | null;
   /** Lãi gộp = thực nhận + giá vốn; `null` như `cogs`. */
   profit: number | null;
+  /** Phần `profit` của đơn đã quyết toán (Documents/21 §21.5, 03/12/2026); `null` như `cogs`. */
+  profitSettled: number | null;
+  /** Phần `profit` của đơn còn dòng ước tính: `profit − profitSettled`; `null` như `cogs`. */
+  profitEstimated: number | null;
   /** Còn dòng tiền ước tính chưa có số thật thay. */
   estimated: boolean;
   /** Bằng `estimated`, giữ cho bên gọi cũ. */
   feesPending: boolean;
 }
 
-const MONEY = ['revenue', 'net', 'cogs', 'cashCollected', 'platformFee', 'shippingFee'] as const;
+const MONEY = ['revenue', 'net', 'cogs', 'cashCollected', 'profitSettled', 'platformFee', 'shippingFee'] as const;
 
 /** Nguồn của dòng sổ: có gian hàng là sàn, không có là ngoài sàn. Sổ không tách đơn hộp thư. */
 export const sourceOf = (shopId: string | null): OrderSource => (shopId ? 'marketplace' : 'manual');
@@ -57,6 +63,8 @@ export function sumFigures(rows: readonly DayRow[], canCost: boolean): ReportFig
     shippingFee: sum.shippingFee.toNumber(),
     cogs: canCost ? sum.cogs.toNumber() : null,
     profit: canCost ? sum.net.plus(sum.cogs).toNumber() : null,
+    profitSettled: canCost ? sum.profitSettled.toNumber() : null,
+    profitEstimated: canCost ? sum.net.plus(sum.cogs).minus(sum.profitSettled).toNumber() : null,
     estimated,
     feesPending: estimated,
   };

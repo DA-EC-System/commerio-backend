@@ -69,6 +69,9 @@ export function listOrderProfits(companyId: string, q: OrderProfitsQuery, canSee
         net: money(sums.net),
         cogs: canSeeCost ? money(sums.cogs) : null,
         gross: canSeeCost ? new Decimal(sums.net).plus(sums.cogs).toNumber() : null,
+        // Tách theo cờ `estimated` của đơn, cộng lại bằng `gross` (Documents/21 §21.1, Thành chốt 03/12/2026)
+        grossSettled: canSeeCost ? new Decimal(sums.grossSettled).toNumber() : null,
+        grossEstimated: canSeeCost ? new Decimal(sums.net).plus(sums.cogs).minus(sums.grossSettled).toNumber() : null,
       },
       total: sums.total,
       page: q.page,

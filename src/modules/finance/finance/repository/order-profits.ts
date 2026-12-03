@@ -41,6 +41,8 @@ export interface OrderProfitTotals {
   total: number;
   net: string;
   cogs: string;
+  /** Lãi gộp (thực nhận + giá vốn) của đơn đã quyết toán (`estimated = false`), Documents/21 §21.1 (03/12/2026). */
+  grossSettled: string;
 }
 
 function marginCase(margins: readonly MarginSegment[]): SQL {
@@ -105,10 +107,12 @@ function where(f: OrderProfitFilter): SQL {
 }
 
 async function totalsOnly(f: OrderProfitFilter): Promise<OrderProfitTotals> {
-  const { rows } = await getDb().execute<{ total: number; net: string; cogs: string }>(sql`${filtered(f)}
-    select count(*)::int as total, coalesce(sum(g.net), 0)::text as net, coalesce(sum(g.cogs), 0)::text as cogs
+  const { rows } = await getDb().execute<{ total: number; net: string; cogs: string; gross_settled: string }>(sql`${filtered(f)}
+    select count(*)::int as total, coalesce(sum(g.net), 0)::text as net, coalesce(sum(g.cogs), 0)::text as cogs,
+      coalesce(sum(g.net + g.cogs) filter (where not g.estimated), 0)::text as gross_settled
     from g ${where(f)}`);
-  return rows[0]!;
+  const r = rows[0]!;
+  return { total: r.total, net: r.net, cogs: r.cogs, grossSettled: r.gross_settled };
 }
 
 /**
@@ -131,15 +135,19 @@ export async function findOrderProfits(
     total_count: number;
     total_net: string;
     total_cogs: string;
+    total_gross_settled: string;
   }>(sql`${filtered(f)}
     select g.order_id, g.shop_id, g.delivered_on::text as delivered_on, g.net::text as net, g.cogs::text as cogs, g.estimated,
       g.cost_missing, g.below_floor, (count(*) over ())::int as total_count, (sum(g.net) over ())::text as total_net,
-      (sum(g.cogs) over ())::text as total_cogs
+      (sum(g.cogs) over ())::text as total_cogs,
+      coalesce(sum(g.net + g.cogs) filter (where not g.estimated) over (), 0)::text as total_gross_settled
     from g ${where(f)}
     order by g.delivered_on desc, g.order_id desc
     limit ${page.limit} offset ${page.offset}`);
   const first = rows[0];
-  const totals = first ? { total: first.total_count, net: first.total_net, cogs: first.total_cogs } : await totalsOnly(f);
+  const totals = first
+    ? { total: first.total_count, net: first.total_net, cogs: first.total_cogs, grossSettled: first.total_gross_settled }
+    : await totalsOnly(f);
   return {
     rows: rows.map((r) => ({
       orderId: r.order_id,
