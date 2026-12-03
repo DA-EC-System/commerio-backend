@@ -296,6 +296,19 @@ describe('POST /onboarding/complete', () => {
     expect((await get(ceo.token)).body).toMatchObject({ completedAt: first.body.completedAt, next: null, mustWizard: false });
   });
 
+  it('đặt mốc phát platform.onboarding_completed đúng một lần, cùng công ty (Documents/21 §13.2)', async () => {
+    const { companyId, ceo } = await finished();
+    const first = (await complete(ceo.token)).body;
+    await complete(ceo.token);
+    const { rows } = await testPool().query<{ company_id: string; key: string; payload: { companyId: string; completedAt: string } }>(
+      "select company_id, key, payload from core.outbox_messages where type = 'platform.onboarding_completed' and key = $1",
+      [companyId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ company_id: companyId, payload: { companyId } });
+    expect(new Date(rows[0]!.payload.completedAt).getTime()).toBe(new Date(first.completedAt).getTime());
+  });
+
   it('đã có mốc thì không kiểm lại mục (mục quay lại chưa xong vẫn trả mốc cũ)', async () => {
     const { companyId, ceo } = await finished();
     const first = (await complete(ceo.token)).body;

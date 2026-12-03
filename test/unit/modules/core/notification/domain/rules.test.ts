@@ -48,11 +48,19 @@ describe('bảng loại sự kiện → quyền (D11, plan A1, A2)', () => {
     ['inventory.below_threshold', ['ceo', 'admin', 'warehouse']],
     ['inventory.receipt_posted', ['ceo', 'admin', 'warehouse']],
     ['purchasing.request_submitted', ['ceo']],
+    ['platform.onboarding_completed', ['ceo', 'admin', 'sale', 'warehouse']],
   ];
   it.each(table)('%s tới đúng vai trò có sẵn', (type, receivers) => {
     for (const role of Object.keys(ROLES) as (keyof typeof ROLES)[]) {
       expect(canReceive(ROLES[role], type), `${role} ${type}`).toBe(receivers.includes(role));
     }
+  });
+
+  it('hoàn tất thiết lập: thành viên không có quyền nào vẫn nhận, chỉ mang completedAt', () => {
+    expect(canReceive(perms(), 'platform.onboarding_completed')).toBe(true);
+    const companyId = id();
+    const message = toMessage(envelope('platform.onboarding_completed', { companyId, completedAt: '2026-12-03T10:00:00.000+07:00' }, companyId));
+    expect(message?.payload).toEqual({ completedAt: '2026-12-03T10:00:00.000+07:00' });
   });
 
   it('kiện: chỉ fulfillment.order.process cũng nhận (D1 "hoặc")', () => {
@@ -71,6 +79,7 @@ describe('bảng loại sự kiện → quyền (D11, plan A1, A2)', () => {
         'inventory.below_threshold',
         'inventory.receipt_posted',
         'purchasing.request_submitted',
+        'platform.onboarding_completed',
         'sales.order_status_changed',
         'fulfillment.package_status_changed',
         'fulfillment.package_delivery_failed',

@@ -16,6 +16,29 @@ export { stopInstanceConsumers } from './registry.ts';
 import { outboxOptions } from './runtime.ts';
 
 /**
+ * Như `publishEvent` nhưng cho giao dịch của role chủ bảng (`inTransaction`, không `withCompany`), công ty truyền vào.
+ * Chỉ dùng trong `platform`, nơi ghi bảng `core.companies` mà `commerio_app` không UPDATE được (mốc hoàn tất thiết lập);
+ * không export ra `core/index.ts`.
+ */
+export async function publishCompanyEvent<T extends EventType>(
+  companyId: string,
+  event: { type: T; aggregateId: string; payload: EventPayload<T> },
+): Promise<string> {
+  const payload = EVENT_SCHEMAS[event.type].safeParse(event.payload);
+  if (!payload.success) throw new Error(`Payload của ${event.type} sai: ${z.prettifyError(payload.error)}`);
+  const eventId = randomUUID();
+  await insertOutboxMessage({
+    eventId,
+    companyId,
+    type: event.type,
+    topic: topicOf(event.type, env.KAFKA_TOPIC_PREFIX),
+    key: event.aggregateId,
+    payload: payload.data,
+  });
+  return eventId;
+}
+
+/**
  * Ghi sự kiện vào outbox trong giao dịch `withCompany` đang mở, trả `eventId`. Giao dịch rollback thì sự kiện
  * mất theo; commit thì relay của worker gửi lên Kafka. Gọi sai chỗ hay payload sai schema là lỗi lập trình (ném).
  * Role ứng dụng chỉ được INSERT vào outbox: `eventId` sinh ở đây, không dùng RETURNING.

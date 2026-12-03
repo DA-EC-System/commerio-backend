@@ -37,6 +37,7 @@ const SAMPLES: { [T in EventType]: EventPayload<T> } = {
   'sales.return_status_changed': { returnId: id(), orderId: id(), from: null, to: 'requested' },
   'channel.shop_status_changed': { shopId: id(), from: 'active', to: 'needs_reauth' },
   'channel.listing_sync_changed': { shopId: id(), listingId: id(), stockSync: 'pending', priceSync: 'synced', status: 'live' },
+  'platform.onboarding_completed': { companyId: id(), completedAt: at },
   'sales.return_refunded': { returnRequestId: id(), orderId: id(), shopId: id(), refundAmount: '32000.00', refundedAt: at },
   'fulfillment.package_status_changed': { packageId: id(), orderId: id(), from: 'reserved', to: 'packed' },
   'fulfillment.package_shipped': { packageId: id(), orderId: id(), lines: [{ variantId: id(), quantity: 2, unitCost: '100000.00' }] },
