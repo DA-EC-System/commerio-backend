@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCompany } from '../../helpers/company.ts';
 import { startKafka, type TestKafka } from '../platform/outbox/helpers.ts';
 import { createHub, type Hub, notificationHandlers } from '#src/modules/core/notification/index.ts';
+import { NOTIFIED_TYPES } from '#src/modules/core/notification/domain/rules.ts';
 import { publishEvent } from '#src/modules/core/platform/index.ts';
 import { type ConsumerRunner, createConsumerRunner } from '#src/modules/core/platform/service/outbox/consumer.ts';
 import { createRelay, type Relay } from '#src/modules/core/platform/service/outbox/relay.ts';
@@ -38,8 +39,9 @@ beforeAll(async () => {
   runner = createConsumerRunner(options, { consumer: 'notification-sse', scope: 'instance', handlers: notificationHandlers(spyHub) });
   await runner.start();
   ({ server, url } = await startRealtime({ hub }));
-  // 5 topic (sales, fulfillment, payment, inventory, purchasing) × 3 partition.
-  await vi.waitUntil(() => runner.assignment().length === 15, { timeout: 60_000, interval: 200 });
+  // Mỗi topic các loại notification nghe (sales, fulfillment, channel, inventory, purchasing, platform) × 3 partition.
+  const topics = new Set(NOTIFIED_TYPES.map((type) => type.split('.')[0]));
+  await vi.waitUntil(() => runner.assignment().length === topics.size * 3, { timeout: 60_000, interval: 200 });
 }, 180_000);
 
 afterAll(async () => {

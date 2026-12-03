@@ -201,6 +201,21 @@ describe('trạng thái đồng bộ category (#569)', () => {
     expect((await treeSyncStateOf('mock')).state).toBe('idle');
   });
 
+  it('sàn có cây mà lượt gần nhất failed: GET trả ready, nối gian hàng xếp lại lượt mang shopId', async () => {
+    register(false);
+    await inBackground(() => runCategorySync({ platform: 'mock' }));
+    const { ceo } = await createCompany({ optionalModules: [] });
+    const shopId = await connectShop(ceo.token);
+    await testPool().query(
+      "update channel.marketplaces set category_sync_state = 'failed', category_sync_error = 'Chưa có gian hàng nào còn uỷ quyền' where code = 'mock'",
+    );
+    expect((await categorySync(ceo.token, shopId)).body.tree).toMatchObject({ state: 'ready', error: null });
+    await ensureCategoryTree('mock', shopId);
+    expect((await treeSyncStateOf('mock')).state).toBe('queued');
+    await inBackground(() => runCategorySync({ platform: 'mock', shopId }));
+    expect((await treeSyncStateOf('mock')).state).toBe('idle');
+  });
+
   it('sàn không đọc được cây: unsupported, GET trả unsupported', async () => {
     registerAdapter('mock', fakeAdapter({ getSeller: seller }));
     const { ceo } = await createCompany({ optionalModules: [] });
