@@ -11,7 +11,7 @@ import { type ListingVariant, setProductPort } from '#src/modules/channel/channe
 import { createCompany } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter } from './helpers.ts';
+import { fakeAdapter, setupCandidatesAs } from './helpers.ts';
 
 const variant = (sku: string): ListingVariant => ({
   id: randomUUID(),
@@ -88,19 +88,25 @@ beforeAll(async () => {
 });
 
 describe('thiết lập lần đầu', () => {
-  it('gợi ý SKU sàn có SellerSku trùng SKU Commerio, chỉ hỏi sàn theo SKU của mình khi sàn chưa có listSkus', async () => {
+  it('GET /setup chỉ đọc DB: mốc kéo đơn, gian hàng đầu tiên, nháp; không gọi sàn, không trả gợi ý (21 §18.7.5)', async () => {
     const res = await auth(app().get(`/api/v1/channel/shops/${shopId}/setup`));
     expect(res.status).toBe(200);
     expect(ShopSetupPreview.parse(res.body)).toEqual({
+      proposedCutoffAt: expect.any(String),
+      firstShopOfCompany: true,
+      draft: null,
+      draftVersion: 0,
+    });
+    expect(getSkus).not.toHaveBeenCalled();
+  });
+
+  it('gợi ý của POST /setup: SKU sàn có SellerSku trùng SKU Commerio, chỉ hỏi sàn theo SKU của mình khi sàn chưa có listSkus', async () => {
+    expect(await setupCandidatesAs(company.ceo.token, company.companyId, shopId)).toEqual({
       suggestions: [
         { externalSkuId: 'sku-1', title: 'Áo trên sàn', match: 'sku', score: null, variantId: onPlatform.id, sku: 'CMR-SAN-1', available: 9, platformStock: 4, imageUrl: null, status: 'live', canCreate: false, cannotCreateReason: 'sku_taken' },
       ],
       unmatchedRemote: 0,
       nameMatchSkipped: false,
-      proposedCutoffAt: expect.any(String),
-      firstShopOfCompany: true,
-      draft: null,
-      draftVersion: 0,
     });
     expect(getSkus).toHaveBeenCalledWith(expect.any(String), ['CMR-SAN-1', 'CMR-CHUA-LEN']);
   });

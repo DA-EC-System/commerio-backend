@@ -10,7 +10,7 @@ import { type ListingVariant, setProductPort } from '#src/modules/channel/channe
 import { addMember, createCompany } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter } from './helpers.ts';
+import { fakeAdapter, syncRemoteSkus } from './helpers.ts';
 
 const variant = (sku: string, name: string, archived = false): ListingVariant => ({
   id: randomUUID(),
@@ -81,7 +81,7 @@ afterAll(() => {
   setProductPort(null);
 });
 
-/** Gian hàng `connecting` của công ty đã có gian hàng xong thiết lập; `GET /setup` đã đọc sàn nên bản sao SKU có đủ. */
+/** Gian hàng `connecting` của công ty đã có gian hàng xong thiết lập; đã có bản sao SKU sàn (lần mở bước Liên kết SKU sàn). */
 async function connectingShop() {
   resetRemote();
   const c = await createCompany({ optionalModules: [] });
@@ -101,7 +101,7 @@ async function connectingShop() {
     links: (body: object, token?: string) => auth(request(testApp()).post(`${base}/sku-links`), token).send(body),
     finish: (body: object) => auth(request(testApp()).post(`${base}/setup`)).send(body),
   };
-  await api.preview();
+  await syncRemoteSkus(c.companyId, shopId);
   return api;
 }
 
@@ -304,7 +304,7 @@ describe('xoá mốc xác nhận và dọn createGroups', () => {
   });
 });
 
-describe('SKU sàn đổi so với nháp (GET /setup đọc sàn)', () => {
+describe('SKU sàn đổi so với nháp (bản sao SKU sàn làm mới, GET /setup đọc lại)', () => {
   it('bỏ quyết định của SKU đã xoá khỏi sàn; baseline khác thì xoá mốc từ link_skus và draft.changed báo removed, added', async () => {
     const { s, version } = await (async () => {
       const shop = await connectingShop();
@@ -316,6 +316,7 @@ describe('SKU sàn đổi so với nháp (GET /setup đọc sàn)', () => {
       return { s: shop, version: confirmed.body.draftVersion as number };
     })();
     remote = [...remote.filter((r) => r.externalSkuId !== 'sku-4'), sku('sku-9', 'item-D', 'LZ-9', 'Ví da')];
+    await syncRemoteSkus(s.c.companyId, s.shopId);
     const res = await s.preview();
     expect(res.status).toBe(200);
     expect(res.body.draft.decisions.map((d: { externalSkuId: string }) => d.externalSkuId)).toEqual(['sku-1', 'sku-2', 'sku-3']);
@@ -330,6 +331,7 @@ describe('SKU sàn đổi so với nháp (GET /setup đọc sàn)', () => {
     const decided = await s.links({ draftVersion: put.body.draftVersion, items: [{ externalSkuId: 'sku-4', action: 'skip' }] });
     expect(decided.status).toBe(200);
     remote = remote.filter((r) => r.externalSkuId !== 'sku-4');
+    await syncRemoteSkus(s.c.companyId, s.shopId);
     const res = await s.preview();
     expect(res.body.draft.decisions).toEqual([]);
     expect(res.body.draft.openingStock).toBe('push');
@@ -377,10 +379,10 @@ describe('POST /setup { draftVersion }: hoàn tất từ nháp', () => {
     const one = await s.put({ confirm: 'link_skus', draftVersion: decided.body.draftVersion });
     const three = await s.put({ openingStock: 'push', returnWindowDays: 7, confirm: 'stock_sync', draftVersion: one.body.draftVersion });
     expect(three.status).toBe(200);
-    // Sàn có SKU mới sau khi đã xác nhận; một lần đọc sàn khác (GET /setup của tab khác, việc nền) làm mới bản sao trước khi
-    // POST /setup đến: nháp mất mốc link_skus và tăng phiên bản. (POST /setup tự không đọc lại sàn khi đã có bản sao.)
+    // Sàn có SKU mới sau khi đã xác nhận; lượt làm mới bản sao (Tải lại ở tab khác, việc nền) chạy trước khi POST /setup
+    // đến: nháp mất mốc link_skus và tăng phiên bản. (POST /setup không đọc sàn.)
     remote = [...remote, sku('sku-9', 'item-D', 'LZ-9', 'Ví da')];
-    expect((await s.preview()).status).toBe(200);
+    await syncRemoteSkus(s.c.companyId, s.shopId);
     const res = await s.finish({ draftVersion: three.body.draftVersion });
     expect(res.status).toBe(409);
     expect(['setup_draft_incomplete', 'version_conflict']).toContain(res.body.code);

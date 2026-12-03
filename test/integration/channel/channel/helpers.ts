@@ -4,7 +4,15 @@ import {
   type SellerInfo,
   type DeclaredCapabilities,
 } from '#src/modules/channel/channel/service/marketplaces/common.ts';
+import request from 'supertest';
+import type { ModuleContext } from '#src/shared/module.ts';
+import { loadCompanyAccess } from '#src/modules/core/index.ts';
+import { productPort } from '#src/modules/channel/channel/service/product-port.ts';
+import { runRemoteSkusRefresh } from '#src/modules/channel/channel/service/remote-skus.ts';
+import { setupCandidates } from '#src/modules/channel/channel/service/setup.ts';
+import type { Actor } from '#src/modules/channel/channel/service/shops.ts';
 import { testPool } from '../../helpers/db.ts';
+import { testApp } from '../../helpers/http.ts';
 
 const unsupported = async (): Promise<never> => {
   throw new MarketplaceError('unsupported');
@@ -101,4 +109,33 @@ export async function seedSpecs(
       [companyId, productId, platform, externalCategoryId, JSON.stringify(attributes), JSON.stringify(axisMap)],
     );
   }
+}
+
+/**
+ * Dựng hoặc làm mới bản sao SKU sàn của gian hàng như bấm Tải lại ở bước Liên kết SKU sàn: đánh lượt chờ rồi chạy việc nền
+ * `channel.remote_skus_refresh` (đọc trọn `listSkus` của adapter). `GET`, `POST /setup` không gọi sàn, đọc bản sao này.
+ * Đọc lỗi thì ném.
+ */
+export async function syncRemoteSkus(companyId: string, shopId: string): Promise<void> {
+  await testPool().query("update channel.shops set remote_skus_refresh_requested_at = now() where id = $1", [shopId]);
+  await runRemoteSkusRefresh({ companyId, shopId }, { attempt: 1, lastAttempt: true });
+  const { rows } = await testPool().query<{ error: unknown; requested: Date | null }>(
+    'select remote_skus_full_error as error, remote_skus_refresh_requested_at as requested from channel.shops where id = $1',
+    [shopId],
+  );
+  if (rows[0]?.requested || rows[0]?.error) throw new Error(`Không dựng được bản sao SKU sàn: ${JSON.stringify(rows[0])}`);
+}
+
+/**
+ * Gợi ý ghép của thiết lập (`setupCandidates`, danh sách `POST /setup` kiểm `decisions`) với quyền của người mang `token`
+ * trong công ty (`loadCompanyAccess`, như route dựng `actor`). Cổng sản phẩm là bản giả của test (`setProductPort`).
+ */
+export async function setupCandidatesAs(token: string, companyId: string, shopId: string): Promise<Awaited<ReturnType<typeof setupCandidates>>> {
+  const me = await request(testApp()).get('/api/v1/identity/me').set('Authorization', `Bearer ${token}`);
+  const accountId = me.body.account.id as string;
+  const access = await loadCompanyAccess(accountId, companyId);
+  if (!access) throw new Error('Người mang token không thuộc công ty');
+  const { permissions, enabledModules } = access;
+  const actor: Actor = { accountId, companyId, permissions, enabledModules };
+  return setupCandidates(productPort({} as ModuleContext), actor, shopId);
 }

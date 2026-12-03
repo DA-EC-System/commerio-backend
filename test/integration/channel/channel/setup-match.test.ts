@@ -5,7 +5,6 @@ import { Decimal } from 'decimal.js';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { ShopSetupPreview } from '#src/modules/channel/channel/api/schemas.ts';
 import { nameSimilarities } from '#src/modules/channel/channel/repository/listings.ts';
 import { getDb, inTransaction } from '#src/shared/db/client.ts';
 import type { RemoteSku } from '#src/modules/channel/channel/service/marketplaces/common.ts';
@@ -15,7 +14,7 @@ import { createCompany } from '../../helpers/company.ts';
 import { raceBehindLock } from '../../helpers/locks.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter } from './helpers.ts';
+import { fakeAdapter, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const variant = (sku: string, productName: string, attributesLabel = ''): ListingVariant => ({
   id: randomUUID(),
@@ -64,6 +63,7 @@ const remote: RemoteSku[] = [
   sku('sku-4', 'LZ-BINH', 'Bình giữ nhiệt'),
   sku('sku-5', 'LZ-DEL', 'Áo thun trắng', 'deleted'),
 ];
+let listSkusCalls = 0;
 registerAdapter(
   'lazada',
   fakeAdapter({
@@ -71,7 +71,10 @@ registerAdapter(
       return { externalShopId: accessToken.slice(4), shopName: 'Shop thử', region: 'VN' };
     },
     getSkus: async (_t, sellerSkus) => remote.filter((r) => sellerSkus.includes(r.sellerSku)),
-    listSkus: async () => remote,
+    listSkus: async () => {
+      listSkusCalls += 1;
+      return remote;
+    },
     updatePriceQuantity: async (_t, items) => items.map((i) => ({ externalSkuId: i.externalSkuId, ok: true as const })),
   }),
 );
@@ -81,7 +84,7 @@ afterAll(() => {
 });
 
 /** Gian hàng `connecting` của công ty đã có gian hàng xong thiết lập (được `push`); `vListed` đã có listing ở gian hàng. */
-async function connectingShop() {
+async function connectingShop(sync = true) {
   const c = await createCompany({ optionalModules: [] });
   await testPool().query(
     "insert into channel.shops (company_id, platform, external_shop_id, shop_name, status, order_cutoff_at) values ($1, 'lazada', $2, 'Cũ', 'active', now())",
@@ -92,6 +95,7 @@ async function connectingShop() {
     .set('Authorization', `Bearer ${c.ceo.token}`)
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   const shopId = res.body.shop.id as string;
+  if (sync) await syncRemoteSkus(c.companyId, shopId);
   await testPool().query(
     `insert into channel.listings (company_id, shop_id, variant_id, seller_sku, status, external_sku_id, external_product_id)
      values ($1, $2, $3, 'OLD-MU', 'live', 'sku-old', 'item-old')`,
@@ -101,7 +105,7 @@ async function connectingShop() {
   return {
     c,
     shopId,
-    preview: () => auth(request(testApp()).get(`/api/v1/channel/shops/${shopId}/setup`)),
+    candidates: () => setupCandidatesAs(c.ceo.token, c.companyId, shopId),
     setup: (body: object) => auth(request(testApp()).post(`/api/v1/channel/shops/${shopId}/setup`)).send({ openingStock: 'push', returnWindowDays: 7, ...body }),
   };
 }
@@ -115,11 +119,10 @@ const listingsOf = async (shopId: string) =>
 
 describe('gợi ý ghép theo SKU và theo tên (AC-22)', () => {
   it('mỗi SKU sàn một dòng: trùng SKU là `sku`, tên giống từ 0.4 là `name` kèm `score`, còn lại `none`; bỏ sản phẩm đã xoá', async () => {
-    const { preview } = await connectingShop();
-    const res = await preview();
-    expect(res.status).toBe(200);
-    expect(() => ShopSetupPreview.parse(res.body)).not.toThrow();
-    const rows = res.body.suggestions as Record<string, unknown>[];
+    const { candidates } = await connectingShop();
+    const res = await candidates();
+    // Bản sao SKU sàn xếp theo tên trên sàn, không theo thứ tự sàn trả: so theo mã SKU.
+    const rows = [...(res.suggestions as Record<string, unknown>[])].sort((a, b) => String(a.externalSkuId).localeCompare(String(b.externalSkuId)));
     expect(rows.map((r) => r.externalSkuId)).toEqual(['sku-1', 'sku-2', 'sku-3', 'sku-4']);
     expect(rows[0]).toEqual({
       externalSkuId: 'sku-1',
@@ -142,8 +145,37 @@ describe('gợi ý ghép theo SKU và theo tên (AC-22)', () => {
     expect(rows[1]!.score).toBeLessThanOrEqual(1);
     // `vListed` đã có listing ở gian hàng, `vArchived` lưu trữ: không được gợi ý dù tên trùng.
     for (const r of rows.slice(2)) expect(r).toMatchObject({ match: 'none', score: null, variantId: null, sku: null, available: null, platformStock: 4, imageUrl: null });
-    expect(res.body.unmatchedRemote).toBe(2);
-    expect(res.body.nameMatchSkipped).toBe(false);
+    expect(res.unmatchedRemote).toBe(2);
+    expect(res.nameMatchSkipped).toBe(false);
+  });
+});
+
+describe('thiết lập không gọi sàn trong request (bản sao SKU sàn, #361)', () => {
+  it('GET /setup không đọc sàn; POST /setup khi chưa có bản sao: 409 `remote_skus_not_synced`, xếp lượt tải nền, không thành `active`', async () => {
+    const { c, shopId, setup } = await connectingShop(false);
+    const before = listSkusCalls;
+    const preview = await request(testApp()).get(`/api/v1/channel/shops/${shopId}/setup`).set('Authorization', `Bearer ${c.ceo.token}`);
+    expect(preview.status).toBe(200);
+    const res = await setup({ decisions: [] });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('remote_skus_not_synced');
+    expect(listSkusCalls).toBe(before);
+    const { rows } = await testPool().query(
+      `select s.status, s.remote_skus_refresh_requested_at is not null as requested,
+              (select count(*)::int from pgboss.job j where j.name = 'channel.remote_skus_refresh' and j.data->>'shopId' = s.id::text) as jobs
+       from channel.shops s where s.id = $1`,
+      [shopId],
+    );
+    expect(rows[0]).toEqual({ status: 'connecting', requested: true, jobs: 1 });
+  });
+
+  it('có bản sao thì POST /setup dùng bản sao, không gọi `listSkus`', async () => {
+    const { shopId, setup } = await connectingShop();
+    const before = listSkusCalls;
+    const res = await setup({ decisions: [{ externalSkuId: 'sku-1', variantId: vSku.id }] });
+    expect(res.status).toBe(200);
+    expect(listSkusCalls).toBe(before);
+    expect(await listingsOf(shopId)).toEqual([{ external_sku_id: 'sku-1', variant_id: vSku.id, seller_sku: 'CMR-1' }]);
   });
 });
 
@@ -166,7 +198,7 @@ describe('quyết định từng SKU khi thiết lập (AC-23)', () => {
     // #399: ghép ở thiết lập là sản phẩm người bán có sẵn.
     const sources = await testPool().query('select distinct content_source from channel.listings where shop_id = $1', [shopId]);
     expect(sources.rows).toEqual([{ content_source: 'platform' }]);
-    // Số SKU chưa ghép đếm từ bản sao SKU sàn lưu lúc thiết lập (#220 đợt 2), gồm SKU bỏ qua.
+    // Số SKU chưa ghép đếm từ bản sao SKU sàn (#220 đợt 2), gồm SKU bỏ qua.
     const { rows } = await testPool().query('select count(*)::int as n from channel.remote_skus where shop_id = $1', [shopId]);
     expect(rows[0].n).toBe(4);
     const shop = await request(testApp()).get(`/api/v1/channel/shops/${shopId}`).set('Authorization', `Bearer ${c.ceo.token}`);
@@ -223,13 +255,11 @@ describe('gợi ý và quyết định: ca biên sau review', () => {
     // 1004 SKU sàn chưa ghép x 1002 biến thể còn lại > 1e6; tên giống hệt để thấy không ghép tên nào.
     variants.push(...Array.from({ length: 1000 }, (_, i) => variant(`CMR-X${i}`, `Sản phẩm số ${i}`)));
     remote.push(...Array.from({ length: 1001 }, (_, i) => sku(`sku-x${i}`, `LZ-X${i}`, `Sản phẩm số ${i}`)));
-    const res = await (await connectingShop()).preview();
-    expect(res.status).toBe(200);
-    expect(() => ShopSetupPreview.parse(res.body)).not.toThrow();
-    const rows = res.body.suggestions as { externalSkuId: string; match: string }[];
+    const res = await (await connectingShop()).candidates();
+    const rows = res.suggestions as { externalSkuId: string; match: string }[];
     expect(rows.find((r) => r.externalSkuId === 'sku-1')?.match).toBe('sku');
     expect(rows.filter((r) => r.match === 'name')).toEqual([]);
-    expect(res.body).toMatchObject({ nameMatchSkipped: true, unmatchedRemote: rows.length - 1 });
+    expect(res).toMatchObject({ nameMatchSkipped: true, unmatchedRemote: rows.length - 1 });
   });
 
   it('câu similarity quá `statement_timeout` thì trả null (bên gọi bỏ ghép theo tên), giao dịch vẫn dùng tiếp được', async () => {
@@ -260,8 +290,8 @@ describe('gợi ý và quyết định: ca biên sau review', () => {
     const polo = ['Đỏ / S', 'Xanh / M', 'Đen / L'].map((label, i) => variant(`CMR-P${i}`, 'Áo polo nam', label));
     variants.push(...polo);
     remote.push(...polo.map((_, i) => sku(`sku-p${i}`, `LZ-P${i}`, 'Áo polo nam')));
-    const res = await (await connectingShop()).preview();
-    const rows = (res.body.suggestions as { externalSkuId: string; match: string }[]).filter((r) => r.externalSkuId.startsWith('sku-p'));
+    const res = await (await connectingShop()).candidates();
+    const rows = (res.suggestions as { externalSkuId: string; match: string }[]).filter((r) => r.externalSkuId.startsWith('sku-p'));
     expect(rows.map((r) => r.match)).toEqual(['none', 'none', 'none']);
   });
 
@@ -278,8 +308,8 @@ describe('gợi ý và quyết định: ca biên sau review', () => {
       item('sku-l1', 'LEN-XAM', 'Áo len - Xám', 'Xám'),
       item('sku-l2', 'LEN-NAU', 'Áo len - Nâu', 'Nâu'),
     );
-    const res = await (await connectingShop()).preview();
-    const byId = new Map((res.body.suggestions as { externalSkuId: string; match: string }[]).map((r) => [r.externalSkuId, r.match]));
+    const res = await (await connectingShop()).candidates();
+    const byId = new Map((res.suggestions as { externalSkuId: string; match: string }[]).map((r) => [r.externalSkuId, r.match]));
     expect([byId.get('sku-t1'), byId.get('sku-t2')]).toEqual(['none', 'none']);
     expect(byId.get('sku-l1')).toBe('name');
   });
@@ -292,8 +322,8 @@ describe('gợi ý và quyết định: ca biên sau review', () => {
       { ...sku('sku-h1', 'TT-H-XL', 'Áo hoodie - đen, xl'), externalProductId: 'item-hoodie', variantLabel: 'đen, xl' },
       { ...sku('sku-h2', 'TT-H-L', 'Áo hoodie - đen, l'), externalProductId: 'item-hoodie', variantLabel: 'đen, l' },
     );
-    const res = await (await connectingShop()).preview();
-    const byId = new Map((res.body.suggestions as { externalSkuId: string; match: string; sku: string | null }[]).map((r) => [r.externalSkuId, r]));
+    const res = await (await connectingShop()).candidates();
+    const byId = new Map((res.suggestions as { externalSkuId: string; match: string; sku: string | null }[]).map((r) => [r.externalSkuId, r]));
     expect([byId.get('sku-b1')?.match, byId.get('sku-b2')?.match]).toEqual(['none', 'none']);
     expect(byId.get('sku-h1')).toMatchObject({ match: 'name', sku: 'CMR-B2' });
     expect(byId.get('sku-h2')?.match).toBe('none');
@@ -303,15 +333,15 @@ describe('gợi ý và quyết định: ca biên sau review', () => {
     const productId = randomUUID();
     variants.push(...['Đỏ / S', 'Xanh / M', 'Đen / L'].map((label, i) => ({ ...variant(`CMR-Q${i}`, 'Áo polo nam', label), productId })));
     remote.push(sku('sku-q', 'LZ-Q', 'Áo polo nam'));
-    const res = await (await connectingShop()).preview();
-    const row = (res.body.suggestions as { externalSkuId: string }[]).find((r) => r.externalSkuId === 'sku-q');
+    const res = await (await connectingShop()).candidates();
+    const row = (res.suggestions as { externalSkuId: string }[]).find((r) => r.externalSkuId === 'sku-q');
     expect(row).toMatchObject({ match: 'none', variantId: null });
   });
 
   it('SKU sàn không có SKU người bán: không gợi ý, chọn biến thể cho nó thì 422 theo dòng', async () => {
     remote.push(sku('sku-e', '', 'Giày thể thao 42'));
-    const { preview, setup } = await connectingShop();
-    const row = (await preview()).body.suggestions.find((r: { externalSkuId: string }) => r.externalSkuId === 'sku-e');
+    const { candidates, setup } = await connectingShop();
+    const row = (await candidates()).suggestions.find((r: { externalSkuId: string }) => r.externalSkuId === 'sku-e');
     expect(row).toMatchObject({ match: 'none', variantId: null });
     const res = await setup({ decisions: [{ externalSkuId: 'sku-e', variantId: vOther.id }] });
     expect(res.status).toBe(422);
