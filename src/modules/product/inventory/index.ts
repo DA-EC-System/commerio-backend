@@ -5,11 +5,13 @@ import type { ModuleDefinition } from '../../../shared/module.ts';
 import { registerInventoryOpenApi } from './api/openapi.ts';
 import { inventoryRouter } from './api/routes.ts';
 import { startInventoryConsumers } from './service/background.ts';
+import { inventoryTasks } from './service/tasks.ts';
 
 export const inventoryModule: ModuleDefinition = {
   name: 'inventory',
   router: inventoryRouter,
   openapi: registerInventoryOpenApi,
+  tasks: inventoryTasks,
   // Nghe đổi trạng thái kinh doanh SKU để xét lại ngưỡng (#204).
   async startBackground() {
     startInventoryConsumers();

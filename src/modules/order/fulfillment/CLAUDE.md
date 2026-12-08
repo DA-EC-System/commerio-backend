@@ -183,7 +183,7 @@ Sàn huỷ lẻ một món (spec 205 §5.10, D16–D22). "Món bị huỷ" là m
 | `POST /packages/:id/found` | `fulfillment.order.process` | Kho nhận kiện thất lạc tìm thấy `{ version, lines? }`: như `receive-return` nhưng không quét mã, chỉ kiện `lost` (409 `invalid_transition`). Kiện `returned`, phiếu `KT` nháp, `package_returned` |
 | `POST /packages/:id/report-lost` | `fulfillment.order.process` | Kho báo thất lạc `{ version, claimCode }` (1–100 ký tự sau khi cắt khoảng trắng): kiện có (404) → trạng thái báo mất được (409 `invalid_transition` kèm `current`) → kiện đã đóng phải đang chờ mở (409 `not_awaiting_open`) → chưa ai báo (409 `already_reported`) → `version`. Trạng thái giữ nguyên, cờ `lost_reported`; trả `Package` |
 | `POST /packages/:id/confirm-lost` | `fulfillment.order.process` | Người khác người báo xác nhận `{ version }`: 404 → chưa báo (409 `not_reported`) → máy trạng thái (`invalid_transition` kèm `current`, `forbidden`, `second_person_required`, `not_awaiting_open`) → `version`. Kiện `lost`, `lost_source = 'user'`; `lose_on_unload` thì ghi bàn giao và trừ tồn một lần; `package_lost` |
-| `POST /packages/:id/undo-handover` | `fulfillment.handover.revert` (CEO) | Bắt buộc lý do (422 `reason_required`); chỉ kiện `scan` mà sàn chưa xác nhận (409 `handover_confirmed_by_platform`); đơn `cancelling`/`platform_cancelled` thì kiện bật Cần xử lý "Đơn đang huỷ: dỡ kiện về kệ" (chưa có khung việc #209) |
+| `POST /packages/:id/undo-handover` | `fulfillment.handover.revert` (CEO) | Bắt buộc lý do (422 `reason_required`); chỉ kiện `scan` mà sàn chưa xác nhận (409 `handover_confirmed_by_platform`); đơn `cancelling`/`platform_cancelled` thì kiện bật Cần xử lý "Đơn đang huỷ: dỡ kiện về kệ" |
 
 Danh sách và chi tiết dựng `PackageSummary` theo lô ở `service/packages.ts` + `service/views.ts` (`toPackageSummary`, dùng chung với chi tiết đơn của sales). Dòng kiện (`Documents/21` §19.2): `id` (id dòng kiện, `pack.untrackedLines`), `untracked`, `externalSku` (SKU sàn của dòng đơn, null với đơn tay); dòng đã ghép mang `sku`, `productName`, `attributesLabel` của **biến thể app mà dòng kiện giữ** (`packageVariantsOf`: một lần `getVariants` cho cả trang, biến thể không đọc được thì lấy lại của dòng đơn; biến thể không có thuộc tính thì `attributesLabel` lấy nhãn phân loại của sàn, Thành chốt 19/11/2026), dòng chưa ghép hay "không quản tồn" mang của sàn (dòng đơn). Thông tin đơn lấy qua `ctx.orderRefsOf` (sales, tiêm bằng `withContext` ở `order/index.ts` vì sales đã import fulfillment); lọc theo đơn dùng SQL thô `"order".orders` (`repository/package-list.ts`). Tên gian hàng qua `ctx.shopsOf` (`src/wiring.ts`).
 
@@ -204,6 +204,10 @@ Danh sách và chi tiết dựng `PackageSummary` theo lô ở `service/packages
 - `ctx.marketplacePackages` do channel tiêm ở `src/wiring.ts`, cung cấp `carriers`, `pack`, `readyToShip`, `repack`, `shippingDocuments`, `split`, `splitLevel` (mức tách kiện của gian hàng, #205).
 - `ctx.orderViewOf(orderId)` (`getOrder` của sales) và `ctx.nextPackageCode()` (bộ đếm `KH-` của sales) do `order/index.ts` tiêm bằng `withContext` cho tách kiện (#205); thiếu thì 500 `internal_error` (`orderViewLookupOf`, `packageCodeLookupOf`). `ctx.settleCancelledOrder(orderId)` (sales) tiêm cùng chỗ cho mở kiện `open_cancel` (D24; `cancelledOrderSettlerOf`).
 - Test thay cổng tồn bằng `setStockPort({ ... })` (`service/stock-port.ts`): phần không truyền là bản thật.
+
+## Nhắc việc (#209)
+
+`service/tasks.ts` (Documents/21 §14.2, quyền `fulfillment.order.process`): `package.ship_by` (kiện `PRE_HANDOVER` có `ship_by` của đơn còn mở, trừ kiện chờ mở để huỷ; mốc lúc lập kiện, hạn là `ship_by`), `package.lost_reported` (báo thất lạc chưa xác nhận, 24 giờ), `package.needs_open` (24 giờ từ lần đổi trạng thái gần nhất, `lastTransitionsAt`; câu theo mục đích mở, `domain/tasks.ts`), `return.unmatched` (kiện trả không khớp đang mở, 24 giờ).
 
 ## Giới hạn đã biết
 
@@ -227,7 +231,6 @@ Danh sách và chi tiết dựng `PackageSummary` theo lô ở `service/packages
 - Bước tự gỡ khoá kiện mang cờ `stocktake` ngay đầu lượt, trước khi lượt đổi tồn (thứ tự khoá spec 199b §5.10: kiện rồi mới dòng tồn), nên chỉ xét kiện đang giữ SKU của lượt, không gồm SKU phát sinh từ kiện vừa lấy lại; lượt sau của SKU đó xét tiếp.
 - `lines` của `receive-return`, `found` còn tuỳ chọn (giai đoạn chuyển tiếp của `21` §15.3); thành bắt buộc sau FE#212 thì đổi `scanLines` ở `api/schemas.ts`.
 - Sàn báo đã lấy trong lúc chờ xác nhận `lose_on_unload`: kiện sang `in_transit` theo sàn, báo cáo vẫn treo, người xác nhận sau đó đi `lose` thường (spec §5.9).
-- Kiện thất lạc chưa có nguồn nhắc `package.lost_reported` (#238 PR 4, chờ #209).
 - Lượt kéo đơn áp kết quả trước request thì lịch sử ghi nguồn sàn. Sau repack, lượt kéo có thể gắn lại mã cũ trong thời gian sàn còn trả mã đó. Lần đóng gói tiếp theo dùng mã mới sàn trả.
 - Tách kiện TikTok (`sku`) chỉ khi kiện là kiện chưa huỷ duy nhất của đơn (D13); gỡ khi thử thật trên shop thử cho thấy sàn nhận nhóm chỉ phủ một phần đơn.
 - Tách kiện `sku` mà bước ghi lỗi sau khi sàn đã tách: app một kiện, sàn hai kiện. Kiện cũ bật Cần xử lý (D14); lượt kéo sau áp chia lại theo sàn (#238 PR 3, mục Sàn chia lại kiện), cờ còn để người xem; bấm tách lại thì sàn từ chối.

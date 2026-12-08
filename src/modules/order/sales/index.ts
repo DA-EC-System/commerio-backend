@@ -6,12 +6,14 @@ import { salesRouter } from './api/routes.ts';
 import { startSalesBackground } from './service/complete.ts';
 import { registerReturnsOpenApi } from './api/return-openapi.ts';
 import { returnsRouter } from './api/return-routes.ts';
+import { salesTasks } from './service/tasks.ts';
 
 export const salesModule: ModuleDefinition = {
   name: 'sales',
   router: salesRouter,
   openapi: registerSalesOpenApi,
   startBackground: startSalesBackground,
+  tasks: salesTasks,
 };
 
 /** Yêu cầu trả (#202): cùng module con `sales`, gắn riêng tại /api/v1/returns theo Documents/21 §20. */

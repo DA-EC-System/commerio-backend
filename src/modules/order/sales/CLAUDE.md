@@ -94,6 +94,10 @@ Máy trạng thái ở `domain/return.ts` (bảng §20): `requested` → `awaiti
 
 `orderRefsOf` (fulfillment, qua `ctx` do `order/index.ts` tiêm: thông tin đơn cho route kiện), `getOrder` (fulfillment qua `ctx.orderViewOf`: route tách kiện trả `Order`, #205), `nextPackageCode` (mã `KH-` kế tiếp; nhận đơn sàn và tách kiện qua `ctx.nextPackageCode` dùng chung một dãy, #205), `settleCancelledOrder` (fulfillment qua `ctx`: khép đơn đang huỷ sau `open_cancel`, #205 D24), `lockOrderLines`, `applyLineSkus` (fulfillment qua `ctx`: mở kiện đơn sàn áp lại ghép SKU, #237 PR 2), `getOrderForPayment` (payment), `getOrdersForFinance`, `findMarketplaceOrders`, `getOrderLines` (finance), `getOrderChannels` (report), `ingestMarketplaceOrder`, `ingestMarketplaceReturn`, `countOpenOrders` (channel, chặn ngắt gian hàng #207). `shopOrderRefs(shopId)` (đơn có `shop_id`; yêu cầu trả có `shop_id` hoặc trỏ các đơn đó), `purgeShopOrders(refs)` (gỡ ảnh minh chứng của yêu cầu trả bằng `detachAll` của core, #437 → dòng yêu cầu trả → yêu cầu trả → dòng đơn → đơn; chạy sau `purgeOrderPackages`) cho channel xoá gian hàng (#398). `applySkuMapping` (channel, ghép SKU có hiệu lực áp lên đơn đã về, #237). `hasOpenReturns` (§11.3). `orderArchiveBlockers(variantIds)` (catalog qua `ctx.orderArchiveBlockers` ở `src/wiring.ts`, #204): câu lý do chặn lưu trữ SKU, đơn `unpaid`/`processing` có dòng chưa huỷ hết (spec 204 D9), yêu cầu trả đang mở. `orderInUse(variantIds)` (cùng cách nối): SKU nằm trên dòng đơn, yêu cầu trả, dòng kiện, kiện trả không khớp ở mọi trạng thái (đọc bảng fulfillment bằng SQL, cùng schema); catalog không xoá hẳn sản phẩm có SKU này. `ctx.shopsOf` (tên gian hàng), `ctx.returnPoliciesOf` (chính sách hạn trả của gian hàng, #236) tiêm ở `src/wiring.ts`.
 
+## Nhắc việc (#209)
+
+`service/tasks.ts` (Documents/21 §14.2): `order.unmapped_sku` (đơn còn mở có dòng chưa ghép, quyền `channel.listing.match`), `order.cancel_requested` (cờ khách xin huỷ), cả hai không hạn; `return.requested` (2 ngày từ lúc tạo yêu cầu).
+
 ## Chưa làm
 
-Đơn tạo tay, `confirm`, `cancel` đơn tay (issue riêng). Yêu cầu trả tạo tay (`POST /returns`, `/returns/returnable`, ngoài MVP), nhắc việc `return.*` (chờ #209), tệp đính kèm (#212).
+Đơn tạo tay, `confirm`, `cancel` đơn tay (issue riêng). Yêu cầu trả tạo tay (`POST /returns`, `/returns/returnable`, ngoài MVP), tệp đính kèm (#212).
