@@ -17,6 +17,7 @@ import { onSpecFieldDeleted, onSpecOptionDeleted } from './service/spec-mappings
 import { handleAllocationDone, handleStocktakePosted } from './service/opening-stocktake.ts';
 import { onConfigActivated, onStockChanged, onVariantPriceChanged } from './service/repricing.ts';
 import { productPort } from './service/product-port.ts';
+import { channelTasks } from './service/tasks.ts';
 import { handleReauthMail, REAUTH_MAIL_CONSUMER, startReauthMailLoop } from './service/reauth-mail.ts';
 import {
   categoryApplyQueue,
@@ -40,6 +41,7 @@ export const channelModule: ModuleDefinition = {
   name: 'channel',
   router: channelRouter,
   openapi: registerChannelOpenApi,
+  tasks: channelTasks,
   async startBackground(ctx) {
     // Danh mục sàn trong DB phải khớp registry adapter (Documents/19 mục 3.3): lệch thì worker không chạy.
     await verifyMarketplaces();

@@ -3,11 +3,13 @@
 import type { ModuleDefinition } from '../../../shared/module.ts';
 import { registerPurchasingOpenApi } from './api/openapi.ts';
 import { purchasingRouter } from './api/routes.ts';
+import { purchasingTasks } from './service/tasks.ts';
 
 export const purchasingModule: ModuleDefinition = {
   name: 'purchasing',
   router: purchasingRouter,
   openapi: registerPurchasingOpenApi,
+  tasks: purchasingTasks,
 };
 
 /** Đang về theo biến thể (Documents/25 §3.1); inventory nhận qua `ctx` (`product/index.ts`). */

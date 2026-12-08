@@ -116,23 +116,23 @@ export async function lastEntryActions(entityType: string, entityIds: readonly s
 }
 
 /**
- * Như `lastEntryActions` nhưng kèm trạng thái trước (`from`) của lần vào đó: cho việc cần biết listing vào `pushing` từ
- * đâu (vd `take_over_content` từ `live`, #399). Gọi trong `withCompany`.
+ * Như `lastEntryActions` nhưng kèm trạng thái trước (`from`) và lúc (`at`) của lần vào đó: cho việc cần biết listing vào
+ * `pushing` từ đâu (vd `take_over_content` từ `live`, #399), mốc nhắc việc "lần gửi duyệt gần nhất" (#209). Gọi trong `withCompany`.
  */
 export async function lastEntries(
   entityType: string,
   entityIds: readonly string[],
   to: string,
-): Promise<Map<string, { action: string; from: string | null }>> {
+): Promise<Map<string, { action: string; from: string | null; at: Date }>> {
   requireCompanyId('lastEntries');
   if (entityIds.length === 0) return new Map();
   const t = stateTransitions;
   const rows = await getDb()
-    .selectDistinctOn([t.entityId], { id: t.entityId, action: t.action, from: t.fromState })
+    .selectDistinctOn([t.entityId], { id: t.entityId, action: t.action, from: t.fromState, at: t.at })
     .from(t)
     .where(and(eq(t.entityType, entityType), inArray(t.entityId, [...entityIds]), eq(t.toState, to), sql`${t.fromState} is distinct from ${t.toState}`))
     .orderBy(t.entityId, desc(t.at), desc(t.id));
-  return new Map(rows.map((r) => [r.id, { action: r.action, from: r.from }]));
+  return new Map(rows.map((r) => [r.id, { action: r.action, from: r.from, at: r.at }]));
 }
 
 export interface SelfApprovalRow extends TransitionRow {

@@ -21,6 +21,12 @@ export function moduleOfPermission(permission: string): string {
   return permission.slice(0, permission.indexOf('.'));
 }
 
+/** Quyền có hiệu lực: bỏ quyền của phân hệ đang tắt (Documents/21 mục 8). Thông báo realtime và nhắc việc lọc theo đây. */
+export function effectivePermissions(access: CompanyAccess): ReadonlySet<string> {
+  const enabled = new Set(access.enabledModules);
+  return new Set(access.permissions.filter((p) => enabled.has(moduleOfPermission(p))));
+}
+
 /**
  * Tài khoản còn làm việc được trong công ty: không thuộc công ty → 404 `not_found` (C4), công ty khoá
  * → 403 `company_locked`, tài khoản khoá → 403 `account_locked`. Dùng chung cho `authorize` và chọn công ty.

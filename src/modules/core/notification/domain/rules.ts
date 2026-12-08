@@ -1,6 +1,5 @@
 // Ai nhận thông báo nào và thông báo mang trường gì (Documents/21 D11, §13; UC-NO-01). Luật thuần, không I/O.
 import { Decimal } from 'decimal.js';
-import { type CompanyAccess, moduleOfPermission } from '../../../../shared/auth/company-access.ts';
 import type { EventEnvelope, EventPayload, EventType } from '../../platform/index.ts';
 
 /** Tiền trong sự kiện là chuỗi thập phân; ra FE là số nguyên đồng, làm tròn nửa lên như REST (V29). */
@@ -74,11 +73,6 @@ const RULES: { readonly [T in EventType]?: Rule<T> } = {
 /** Các loại sự kiện realtime nghe. */
 export const NOTIFIED_TYPES = Object.keys(RULES) as EventType[];
 
-/** Quyền có hiệu lực: bỏ quyền của phân hệ đang tắt (Documents/21 mục 8). */
-export function effectivePermissions(access: CompanyAccess): ReadonlySet<string> {
-  const enabled = new Set(access.enabledModules);
-  return new Set(access.permissions.filter((p) => enabled.has(moduleOfPermission(p))));
-}
 
 export function canReceive(permissions: ReadonlySet<string>, type: EventType): boolean {
   const rule = RULES[type];
