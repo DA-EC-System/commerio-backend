@@ -2,6 +2,8 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '#src/app.ts';
 import { TaskList } from '#src/modules/core/tasks/api/schemas.ts';
+import { taskSourceConcurrency } from '#src/modules/core/tasks/service/tasks.ts';
+import { env } from '#src/shared/config/env.ts';
 import { currentCompanyId } from '#src/shared/db/client.ts';
 import type { TaskSource } from '#src/shared/tasks.ts';
 import { createModuleContext } from '#src/wiring.ts';
@@ -74,5 +76,58 @@ describe('GET /tasks', () => {
     await setModuleEnabled(companyId, 'purchasing', false);
     const body = TaskList.parse((await get(ceo.token)).body);
     expect(body.items.map((t) => t.kind)).toEqual(['test.no_due']);
+  });
+});
+
+// Mỗi nguồn một giao dịch riêng (BEGIN, đặt RLS, câu, COMMIT ≈ 170 ms trên staging): chạy lần lượt 15 nguồn ≈ 2,7 giây.
+// Chạy song song có trần (`taskSourceConcurrency`), giữ cô lập nguồn lỗi và thứ tự như chạy lần lượt.
+describe('GET /tasks: chạy các nguồn song song có trần', () => {
+  it('nguồn chờ nguồn sau bắt đầu thì vẫn xong (không chạy lần lượt); failedSources theo thứ tự nguồn', async () => {
+    let started!: () => void;
+    const secondStarted = new Promise<void>((r) => (started = r));
+    const waitsForSecond = source('test.waits', 'channel.shop.connect', async () => {
+      // Chạy lần lượt thì nguồn sau chưa bắt đầu: hết 2 giây, nguồn này lỗi
+      await Promise.race([secondStarted, new Promise((_, no) => setTimeout(() => no(new Error('chạy lần lượt')), 2_000))]);
+      return [{ refId: 'a', title: 'A', detail: 'd', anchor: null, dueAt: null }];
+    });
+    const second = source('test.second', 'channel.shop.connect', async () => {
+      started();
+      return [{ refId: 'b', title: 'B', detail: 'd', anchor: null, dueAt: null }];
+    });
+    const brokenA = source('test.broken_a', 'channel.shop.connect', async () => {
+      throw new Error('hỏng a');
+    });
+    const brokenB = source('test.broken_b', 'channel.shop.connect', async () => {
+      throw new Error('hỏng b');
+    });
+    const parallelCtx = { ...createModuleContext(), taskSources: [brokenB, waitsForSecond, second, brokenA] };
+    const parallelApp = createApp(parallelCtx);
+    const { ceo } = await createCompany();
+    const res = await request(parallelApp).get('/api/v1/tasks').set('Authorization', `Bearer ${ceo.token}`);
+    const body = TaskList.parse(res.body);
+    expect(body.items.map((t) => t.id)).toEqual(['test.waits:a', 'test.second:b']);
+    expect(body.failedSources).toEqual(['test.broken_b', 'test.broken_a']);
+  });
+
+  it('số nguồn chạy cùng lúc đúng trần (một phần tư pool, tối đa 4)', async () => {
+    const cap = taskSourceConcurrency();
+    expect(cap).toBe(Math.max(1, Math.min(4, Math.floor(env.DB_POOL_MAX / 4))));
+    let running = 0;
+    let peak = 0;
+    const slow = (i: number) =>
+      source(`test.slow_${i}`, 'channel.shop.connect', async () => {
+        peak = Math.max(peak, ++running);
+        await new Promise((r) => setTimeout(r, 50));
+        running--;
+        return [];
+      });
+    const sources = Array.from({ length: cap * 2 + 1 }, (_, i) => slow(i));
+    const cappedCtx = { ...createModuleContext(), taskSources: sources };
+    const cappedApp = createApp(cappedCtx);
+    const { ceo } = await createCompany();
+    const res = await request(cappedApp).get('/api/v1/tasks').set('Authorization', `Bearer ${ceo.token}`);
+    expect(res.status).toBe(200);
+    expect(TaskList.parse(res.body).failedSources).toEqual([]);
+    expect(peak).toBe(cap);
   });
 });
