@@ -170,6 +170,24 @@ describe('xem yêu cầu trả (§20)', () => {
     expect((await auth(app().get('/api/v1/returns/khong-phai-uuid'))).status).toBe(404);
   });
 
+  it('#363: tìm theo mã vận đơn chiều về (TRRET…, JNTCR…) và mã đơn sàn; danh sách trả hai mã này để màn quét khớp', async () => {
+    const tiktok = await seedReturn('awaiting_return');
+    const lazada = await seedReturn('awaiting_return');
+    const trret = `TRRET${randomUUID().slice(0, 8)}`;
+    const jntcr = `JNTCR${randomUUID().slice(0, 8)}`;
+    await testPool().query(`update "order".return_requests set return_tracking_code = $2 where id = $1`, [tiktok.id, trret]);
+    await testPool().query(`update "order".return_requests set return_tracking_code = $2 where id = $1`, [lazada.id, jntcr]);
+    const search = async (q: string) =>
+      ReturnListResponse.parse((await auth(app().get(`/api/v1/returns?search=${encodeURIComponent(q)}`))).body).items.map((i) => i.code);
+    expect(await search(trret)).toEqual([tiktok.code]);
+    expect(await search(jntcr.toLowerCase())).toEqual([lazada.code]);
+    expect(await search(lazada.externalOrderId)).toEqual([lazada.code]);
+    const list = ReturnListResponse.parse((await auth(app().get(`/api/v1/returns?search=${trret}`))).body);
+    expect(list.items[0]).toMatchObject({ returnTrackingCode: trret, order: { externalOrderId: tiktok.externalOrderId } });
+    const d = await detail(tiktok.id);
+    expect(d).toMatchObject({ returnTrackingCode: trret, order: { externalOrderId: tiktok.externalOrderId } });
+  });
+
   it('thiếu token 401, Kho không có sales.return.process thì 403 trước khi kiểm body', async () => {
     const r = await seedReturn('requested');
     expect((await app().get('/api/v1/returns')).status).toBe(401);
@@ -339,12 +357,24 @@ describe('quét nhận hàng trả (§20, §15.3)', () => {
     expect((await detail(r.id)).status).toBe('awaiting_return');
   });
 
-  it('không gửi lines thì coi như quét đủ; yêu cầu chưa chờ hàng về thì 409 return_not_awaiting', async () => {
+  it('#363: yêu cầu khớp mà không gửi lines thì 422 errors.lines, không lập phiếu, yêu cầu giữ awaiting_return', async () => {
     const calls = fakePort();
     const r = await seedReturn('awaiting_return');
-    await receive({ code: r.code });
-    expect(calls[0]![1]).toEqual([{ variantId, expected: 2, scanned: 2 }]);
-    const again = await receive({ code: r.code });
+    const res = await receive({ code: r.code });
+    expect([res.status, res.body.code, Object.keys(res.body.errors ?? {})]).toEqual([422, 'validation_failed', ['lines']]);
+    expect(calls).toEqual([]);
+    expect((await detail(r.id)).status).toBe('awaiting_return');
+  });
+
+  it('#363: nhận 0 trên 2 món (lines rỗng) thì phiếu kiểm ghi thiếu cả hai; nhận 1 thì thiếu 1; lần sau 409 return_not_awaiting', async () => {
+    const calls = fakePort();
+    const none = await seedReturn('awaiting_return');
+    expect((await receive({ code: none.code, lines: [] })).status).toBe(200);
+    expect(calls[0]![1]).toEqual([{ variantId, expected: 2, scanned: 0 }]);
+    const one = await seedReturn('awaiting_return');
+    expect((await receive({ code: one.code, lines: [{ variantId, quantity: 1 }] })).status).toBe(200);
+    expect(calls[1]![1]).toEqual([{ variantId, expected: 2, scanned: 1 }]);
+    const again = await receive({ code: one.code, lines: [{ variantId, quantity: 1 }] });
     expect([again.status, again.body.code]).toEqual([409, 'return_not_awaiting']);
   });
 
@@ -372,7 +402,7 @@ describe('thử lại báo sàn đã nhận hàng (§20.1)', () => {
     fakePort();
     const r = await seedReturn('awaiting_return');
     confirmReturnReceived.mockRejectedValueOnce(new AppError(503, 'marketplace_unavailable', 'Sàn đang lỗi.'));
-    expect((await receive({ code: r.code })).status).toBe(200);
+    expect((await receive({ code: r.code, lines: [{ variantId, quantity: 2 }] })).status).toBe(200);
     expect(await flagOf(r.id)).toMatchObject({ needs_attention: true, attention_note: expect.stringMatching(/^Chưa báo được sàn đã nhận hàng: Sàn đang lỗi\. App tự thử lại/) });
     confirmReturnReceived.mockClear();
     return r;

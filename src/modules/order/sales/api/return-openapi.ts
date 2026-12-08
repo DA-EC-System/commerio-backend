@@ -41,7 +41,7 @@ export function registerReturnsOpenApi(registry: OpenAPIRegistry): void {
     path: '/',
     summary: 'Danh sách yêu cầu trả (§20)',
     description:
-      'Cần `sales.return.view`. Mới trước. `search` theo mã yêu cầu, mã đơn, tên khách. `counts` theo trạng thái (không theo `status` của bộ lọc) và số kiện không khớp còn mở.',
+      'Cần `sales.return.view`. Mới trước. `search` theo mã yêu cầu, mã đơn, tên khách, mã vận đơn chiều về, mã đơn sàn (#363). `counts` theo trạng thái (không theo `status` của bộ lọc) và số kiện không khớp còn mở.',
     security: bearer,
     request: { query: ReturnListQuery },
     responses: { 200: { description: 'Một trang', ...json(ReturnListResponse) }, ...auth, 422: problemResponse('`validation_failed`') },
