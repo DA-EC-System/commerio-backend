@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { missingOpeningCosts, openingMoveCost } from '#src/modules/product/inventory/domain/opening-cost.ts';
+import { isOpeningCostMissing, missingOpeningCosts, openingMoveCost } from '#src/modules/product/inventory/domain/opening-cost.ts';
 
 describe('missingOpeningCosts', () => {
   it('báo lỗi theo dòng khi số đếm > 0 mà chưa có giá vốn', () => {
@@ -33,5 +33,17 @@ describe('openingMoveCost', () => {
   it('phần đếm thiếu hoặc không đổi không mang giá, giá vốn bình quân giữ nguyên', () => {
     expect(openingMoveCost(-2, '12000.00')).toBeNull();
     expect(openingMoveCost(0, '12000.00')).toBeNull();
+  });
+});
+
+describe('isOpeningCostMissing (cờ costMissing, Documents/21 §15.2, Thành chốt 08/12/2026)', () => {
+  it('true khi số đếm > 0 mà chưa có giá vốn', () => {
+    expect(isOpeningCostMissing({ countedQty: 3, unitCost: null })).toBe(true);
+  });
+
+  it('false khi đã có giá (kể cả 0 đồng), đếm 0 hoặc chưa đếm', () => {
+    expect(isOpeningCostMissing({ countedQty: 3, unitCost: '0' })).toBe(false);
+    expect(isOpeningCostMissing({ countedQty: 0, unitCost: null })).toBe(false);
+    expect(isOpeningCostMissing({ countedQty: null, unitCost: null })).toBe(false);
   });
 });

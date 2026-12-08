@@ -245,6 +245,10 @@ const StockDocLine = z.object({
     description:
       'Giá vốn chốt lúc ghi sổ; kiểm kê đầu kỳ: giá vốn đầu kỳ người dùng nhập (điền sẵn bình quân nếu > 0), bắt buộc khi đếm > 0. `null` khi chưa có hoặc thiếu `inventory.cost.view`',
   }),
+  costMissing: z.boolean().meta({
+    description:
+      'Kiểm kê đầu kỳ: số đếm > 0 mà dòng đã lưu chưa có giá vốn đầu kỳ (gửi duyệt sẽ 422). Trả cho mọi người xem, không lộ giá; phiếu khác luôn `false`',
+  }),
 });
 
 export const StockDoc = StockDocSummary.extend({

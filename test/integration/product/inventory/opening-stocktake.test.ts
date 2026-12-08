@@ -310,12 +310,36 @@ describe('createOpeningStocktake (#245)', () => {
       expect([costs(doc.lines).get(s.v1), costs(doc.lines).get(s.v2)]).toEqual([null, 15000]);
     });
 
+    it('cờ costMissing theo dòng đã lưu, trả cho cả người không xem được giá vốn (Thành chốt 08/12/2026)', async () => {
+      const s = await setup();
+      const v3 = (await createVariant(s.companyId)).variantId;
+      const { documentId } = await withCompany(s.companyId, () => createOpeningStocktake(s.shopId, { actorId: null }));
+      const doc = (await inv(s.ceo.token).get(`/documents/${documentId}`)).body;
+      await inv(s.ceo.token).put(`/documents/${documentId}`, {
+        note: doc.note,
+        lines: [
+          { variantId: s.v1, counted: 7 },
+          { variantId: s.v2, counted: 4 },
+          { variantId: v3, counted: 0 },
+        ],
+        version: doc.version,
+      });
+      const role = await createCustomRole(s.companyId, ['inventory.stock.view', 'inventory.receipt.create']);
+      const noCost = await addMember(s.companyId, role);
+      const seen = (await inv(noCost.token).get(`/documents/${documentId}`)).body;
+      const flag = new Map(seen.lines.map((l: { variantId: string; costMissing: boolean }) => [l.variantId, l.costMissing]));
+      // v1 điền sẵn giá bình quân; v2 đếm 4 chưa có giá; v3 đếm 0 không cần giá
+      expect([flag.get(s.v1), flag.get(s.v2), flag.get(v3)]).toEqual([false, true, false]);
+      expect(seen.lines.every((l: Line) => l.unitCost === null)).toBe(true);
+    });
+
     it('phiếu kiểm kê lập tay bỏ qua unitCost, ghi sổ không đổi giá vốn', async () => {
       const s = await setup();
       const created = (
         await inv(s.ceo.token).post('/documents', { type: 'stocktake', area: 'stock', note: '', lines: [{ variantId: s.v1, counted: 9, unitCost: 1 }] })
       ).body;
       expect(created.lines[0].unitCost).toBeNull();
+      expect(created.lines[0].costMissing).toBe(false);
       const sent = (await inv(s.ceo.token).post(`/documents/${created.id}/submit`, { version: created.version })).body;
       const ok = await inv(s.ceo.token).post(`/documents/${created.id}/approve`, { version: sent.version });
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
