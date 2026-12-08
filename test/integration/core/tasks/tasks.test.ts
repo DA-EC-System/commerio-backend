@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '#src/app.ts';
 import { TaskList } from '#src/modules/core/tasks/api/schemas.ts';
 import { taskSourceConcurrency } from '#src/modules/core/tasks/service/tasks.ts';
-import { env } from '#src/shared/config/env.ts';
 import { currentCompanyId } from '#src/shared/db/client.ts';
 import type { TaskSource } from '#src/shared/tasks.ts';
 import { createModuleContext } from '#src/wiring.ts';
@@ -109,9 +108,8 @@ describe('GET /tasks: chạy các nguồn song song có trần', () => {
     expect(body.failedSources).toEqual(['test.broken_b', 'test.broken_a']);
   });
 
-  it('số nguồn chạy cùng lúc đúng trần (một phần tư pool, tối đa 4)', async () => {
+  it('số nguồn chạy cùng lúc đúng trần theo pool (sourceConcurrency)', async () => {
     const cap = taskSourceConcurrency();
-    expect(cap).toBe(Math.max(1, Math.min(4, Math.floor(env.DB_POOL_MAX / 4))));
     let running = 0;
     let peak = 0;
     const slow = (i: number) =>

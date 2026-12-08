@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { permittedSources, sortTasks, toTaskItem } from '#src/modules/core/tasks/domain/tasks.ts';
+import { permittedSources, sortTasks, sourceConcurrency, toTaskItem } from '#src/modules/core/tasks/domain/tasks.ts';
 import type { TaskSource } from '#src/shared/tasks.ts';
 
 const h = (n: number) => new Date(Date.UTC(2026, 11, 8, n));
@@ -61,5 +61,15 @@ describe('permittedSources', () => {
   it('chỉ giữ nguồn có quyền nằm trong quyền có hiệu lực', () => {
     const sources = [source('a', 'purchasing.request.approve'), source('b', 'channel.shop.connect')];
     expect(permittedSources(sources, new Set(['channel.shop.connect'])).map((s) => s.kind)).toEqual(['b']);
+  });
+});
+
+describe('sourceConcurrency: số nguồn chạy cùng lúc theo DB_POOL_MAX', () => {
+  it('pool nhỏ hơn 4 thì chạy lần lượt, không giữ quá nhiều kết nối', () => {
+    expect([1, 2, 3].map(sourceConcurrency)).toEqual([1, 1, 1]);
+  });
+
+  it('pool từ 4: ít nhất 2, một phần ba pool, tối đa 4 (api staging pool 7 → 2)', () => {
+    expect([4, 6, 7, 9, 10, 12, 19, 40].map(sourceConcurrency)).toEqual([2, 2, 2, 3, 3, 4, 4, 4]);
   });
 });
