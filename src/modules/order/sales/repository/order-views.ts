@@ -1,8 +1,10 @@
 // Đọc đơn cho danh sách, chi tiết (Documents/21 §19.1). Chạy trong `withCompany` của bên gọi.
 import { and, count, desc, eq, exists, gte, ilike, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import { getDb } from '../../../../shared/db/client.ts';
+import { PRE_HANDOVER } from '../../fulfillment/index.ts';
+import { DUE_SOON_PARTS } from '../domain/order.ts';
 import { OPEN_RETURN_STATUSES } from '../domain/return.ts';
-import { cancellingSql, unmappedLine } from './orders.ts';
+import { cancellingSql, platformCancelledAwaitingOpenSql, unmappedLine } from './orders.ts';
 import { customers, orderLines, orders, returnRequests } from './schema.ts';
 
 const containsPattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -18,8 +20,10 @@ export interface OrderFilter {
   to?: Date | undefined;
   /** Chỉ đơn chưa dừng (`unpaid`, `processing`). */
   openOnly?: boolean | undefined;
-  /** Cờ lọc được bằng SQL: cờ lưu, `cancelling`, `unmapped_sku`, `return_requested`. */
+  /** Cờ lọc được bằng SQL: cờ lưu, `cancelling`, `unmapped_sku`, `return_requested`, `due_soon`, `overdue`. */
   flag?: SqlFlag | undefined;
+  /** Mốc giờ của cờ hạn bàn giao, cùng mốc service dùng tính `flags`; vắng thì giờ hiện tại. */
+  now?: Date | undefined;
 }
 
 export type SqlFlag =
@@ -30,12 +34,25 @@ export type SqlFlag =
   | 'shop_disconnected'
   | 'unmapped_sku'
   | 'return_requested'
+  | 'due_soon'
+  | 'overdue'
   | 'cod_mismatch';
 
 // Yêu cầu còn mở: `requested`, `awaiting_return`, `received`; `refund_only` không tính (Documents/21 §19.1, §20).
 const openReturn = () => inArray(returnRequests.status, [...OPEN_RETURN_STATUSES]);
 
-function flagCondition(flag: SqlFlag): SQL {
+/**
+ * Phần chung của `due_soon`, `overdue` (#432), cùng điều kiện với `shipByFlag` và `flagsOf`: đơn còn mở, có hạn,
+ * không Đang huỷ, còn kiện chưa bàn giao (`PRE_HANDOVER`).
+ */
+const shipByOpen = sql`${orders.status} in ('unpaid', 'processing') and ${orders.shipBy} is not null and not ${platformCancelledAwaitingOpenSql}
+  and exists (select 1 from "order".packages p where p.order_id = ${orders.id}
+    and p.status in (${sql.join(
+      PRE_HANDOVER.map((s) => sql`${s}`),
+      sql`, `,
+    )}))`;
+
+function flagCondition(flag: SqlFlag, now: Date): SQL {
   const db = getDb();
   switch (flag) {
     case 'needs_attention':
@@ -62,6 +79,14 @@ function flagCondition(flag: SqlFlag): SQL {
           .from(returnRequests)
           .where(and(eq(returnRequests.orderId, orders.id), openReturn())),
       );
+    case 'overdue':
+      return sql`(${shipByOpen} and ${orders.shipBy} <= ${now.toISOString()}::timestamptz)`;
+    case 'due_soon': {
+      const at = sql`${now.toISOString()}::timestamptz`;
+      // Còn ≤ 1/DUE_SOON_PARTS khoảng từ lúc đặt (thiếu thì lúc app nhận đơn) tới hạn.
+      return sql`(${shipByOpen} and ${orders.shipBy} > ${at}
+        and ${DUE_SOON_PARTS} * (${orders.shipBy} - ${at}) <= ${orders.shipBy} - coalesce(${orders.placedAt}, ${orders.createdAt}))`;
+    }
     case 'cod_mismatch':
       // Chưa có nguồn (đối soát COD đơn tay): không đơn nào mang cờ này.
       return sql`false`;
@@ -69,7 +94,12 @@ function flagCondition(flag: SqlFlag): SQL {
 }
 
 /** `cancelling`: cờ Đang huỷ suy ra (`cancellingSql`), không phải cột. */
-export type OrderViewRow = typeof orders.$inferSelect & { customer: { id: string; name: string; phone: string } | null; cancelling: boolean };
+export type OrderViewRow = typeof orders.$inferSelect & {
+  customer: { id: string; name: string; phone: string } | null;
+  cancelling: boolean;
+  /** Sàn đã huỷ cả đơn, còn kiện chờ mở để huỷ (`platformCancelledAwaitingOpenSql`): không mang cờ hạn bàn giao. */
+  platformCancelledAwaitingOpen: boolean;
+};
 
 // Đơn sàn không có `payment_method` (sàn thu hộ): COD theo `is_cod`, còn lại là trả trước.
 const paymentCondition = (m: 'prepaid' | 'cod') =>
@@ -89,13 +119,17 @@ function where(f: OrderFilter): SQL | undefined {
     f.from ? gte(orders.createdAt, f.from) : undefined,
     f.to ? lt(orders.createdAt, f.to) : undefined,
     f.openOnly ? inArray(orders.status, ['unpaid', 'processing']) : undefined,
-    f.flag ? flagCondition(f.flag) : undefined,
+    f.flag ? flagCondition(f.flag, f.now ?? new Date()) : undefined,
   );
 }
 
 async function select(condition: SQL | undefined, limit = 1, offset = 0): Promise<OrderViewRow[]> {
   const rows = await getDb()
-    .select({ order: orders, cancelling: cancellingSql, customer: { id: customers.id, name: customers.name, phone: customers.phone } })
+    .select({
+      order: orders,
+      cancelling: cancellingSql,
+      platformCancelledAwaitingOpen: platformCancelledAwaitingOpenSql,
+      customer: { id: customers.id, name: customers.name, phone: customers.phone } })
     .from(orders)
     .leftJoin(customers, eq(customers.id, orders.customerId))
     .where(condition)
@@ -105,6 +139,7 @@ async function select(condition: SQL | undefined, limit = 1, offset = 0): Promis
   return rows.map((r) => ({
     ...r.order,
     cancelling: r.cancelling === true,
+    platformCancelledAwaitingOpen: r.platformCancelledAwaitingOpen === true,
     customer: r.customer?.id ? { id: r.customer.id, name: r.customer.name ?? '', phone: r.customer.phone ?? '' } : null,
   }));
 }
