@@ -3,7 +3,7 @@ import { readAccessClaims } from '../../../../shared/auth/authenticate.ts';
 import { type AccessLoader, assertCompanyAccess } from '../../../../shared/auth/authorize.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { loadCompanyAccess } from '../../identity/index.ts';
-import { effectivePermissions } from '../domain/rules.ts';
+import { effectivePermissions } from '../../../../shared/auth/company-access.ts';
 import type { Hub } from '../service/hub.ts';
 
 export interface StreamOptions {

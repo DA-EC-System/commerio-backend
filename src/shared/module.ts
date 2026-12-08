@@ -1,6 +1,7 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import type { RequestHandler, Router } from 'express';
 import type { Authorize } from './auth/authorize.ts';
+import type { TaskSource } from './tasks.ts';
 
 /**
  * Thứ một module nhận lúc dựng app, do `src/wiring.ts` dựng: hàm cần từ module khác mà không được import.
@@ -22,6 +23,8 @@ export interface ModuleDefinition {
   readonly openapi?: (registry: OpenAPIRegistry) => void;
   /** Việc nền chạy trong tiến trình worker (relay outbox, consumer, tra cứu định kỳ); trả hàm dừng. */
   readonly startBackground?: (ctx: ModuleContext) => Promise<() => Promise<void>>;
+  /** Nguồn nhắc việc của module (Documents/21 §14.2); `app.ts` gom lại cho `GET /api/v1/tasks`. */
+  readonly tasks?: readonly TaskSource[];
 }
 
 /**

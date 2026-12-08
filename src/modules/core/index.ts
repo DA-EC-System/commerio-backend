@@ -8,6 +8,7 @@ import { accessModule, BUILTIN_ROLES } from './access/index.ts';
 import { auditModule } from './audit/index.ts';
 import { filesModule } from './files/index.ts';
 import { notificationModule } from './notification/index.ts';
+import { tasksModule } from './tasks/index.ts';
 
 export * from './platform/index.ts';
 export * from './identity/index.ts';
@@ -39,4 +40,5 @@ export const coreModules: readonly ModuleDefinition[] = [
   withContext(auditModule, staffContext),
   filesModule,
   notificationModule,
+  tasksModule,
 ];

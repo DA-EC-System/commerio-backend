@@ -74,6 +74,10 @@ router.post('/products', ctx.authorize('catalog.product.manage'), validate({ bod
 });
 ```
 
+## Nhắc việc (`GET /api/v1/tasks`, Documents/21 §14.2, #209)
+
+Module con khai nguồn nhắc ở `tasks` của `ModuleDefinition` (kiểu `TaskSource`, `src/shared/tasks.ts`): `kind`, `group`, `permission`, `refType`, `collect(now)` trả `TaskRow` (mốc, hạn, `severity` nếu không theo luật ≤ 25%). `app.ts` gom mọi nguồn vào `ctx.taskSources`; router `core/tasks` lọc theo quyền có hiệu lực, chạy mỗi nguồn trong một `withCompany` riêng, nguồn lỗi ghi log và vào `failedSources`, không làm hỏng cả lời gọi. Mốc lấy từ `core.state_transitions` thì dùng `lastEntries` (bỏ dòng `from = to`).
+
 ## Sự kiện giữa module
 
 Phát bằng `publishEvent({ type, aggregateId, payload })` trong giao dịch nghiệp vụ, nghe bằng `registerConsumer(type, handler, { consumer })`, cả hai export từ `core/index.ts` (code ở `core/platform/`, thân do #38 viết). Danh mục loại sự kiện và schema Zod của payload ở `core/platform/domain/events.ts`; tiền trong payload là chuỗi thập phân. Topic `<KAFKA_TOPIC_PREFIX>.<module phát>`, key là `aggregateId`. Thêm loại sự kiện là sửa file dùng chung: PR riêng, báo bên nghe.

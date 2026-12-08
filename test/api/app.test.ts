@@ -71,8 +71,9 @@ describe('khung api', () => {
   });
 
   it('đủ 19 module con (bỏ pricing, Documents/19 D9; thêm onboarding không bảng, #461), tên không trùng', () => {
-    // `returns` là router thứ hai của `sales`, gắn tại /api/v1/returns (Documents/21 §20), không phải module con.
-    const names = modules.map((m) => m.name).filter((n) => n !== 'returns');
+    // `returns` là router thứ hai của `sales`, gắn tại /api/v1/returns (Documents/21 §20); `tasks` là router gom nhắc việc
+    // của core tại /api/v1/tasks (§14.2, #209), không có bảng. Cả hai không phải module con.
+    const names = modules.map((m) => m.name).filter((n) => n !== 'returns' && n !== 'tasks');
     expect(names).toHaveLength(19);
     expect(new Set(names).size).toBe(19);
   });

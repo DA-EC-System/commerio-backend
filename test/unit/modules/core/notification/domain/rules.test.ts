@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { canReceive, effectivePermissions, NOTIFIED_TYPES, toMessage } from '#src/modules/core/notification/domain/rules.ts';
+import { effectivePermissions } from '#src/shared/auth/company-access.ts';
+import { canReceive, NOTIFIED_TYPES, toMessage } from '#src/modules/core/notification/domain/rules.ts';
 import type { EventEnvelope, EventType } from '#src/modules/core/platform/index.ts';
 import type { CompanyAccess } from '#src/shared/auth/company-access.ts';
 

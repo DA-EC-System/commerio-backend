@@ -45,8 +45,10 @@ export function createApp(ctx: ModuleContext = createModuleContext()): Express {
     res.json({ status: 'ok' });
   });
 
+  // Nguồn nhắc việc của mọi module cho core/tasks (core không import module lớp trên). Test truyền `taskSources` để thay.
+  const routerCtx = { taskSources: modules.flatMap((m) => m.tasks ?? []), ...ctx };
   for (const module of modules) {
-    if (module.router) app.use(`/api/v1/${module.name}`, module.router(ctx));
+    if (module.router) app.use(`/api/v1/${module.name}`, module.router(routerCtx));
   }
 
   // Swagger UI ở /api/docs, tài liệu ở /api/openapi.json. Sinh từ schema Zod của từng module.
