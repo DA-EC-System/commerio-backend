@@ -87,6 +87,10 @@ Mọi hàm chạy trong `withCompany` của bên gọi (`docs/superpowers/specs/
 - Kiểm hàng về: cả số quét đã ở chờ xử lý từ lúc nhận; sửa số quét trên phiếu nháp (`PUT`) đổi chờ xử lý đúng phần chênh; ghi sổ chuyển phần bán lại từ chờ xử lý sang tồn thực **theo giá vốn dòng kiện** (tính lại bình quân; dòng không có giá thì giữ bình quân), hỏng và trả NCC ở lại chờ xử lý, không cộng lần hai; chưa chia đủ số quét thì 422; hỏng sinh xuất huỷ nháp (nguồn là phiếu này), trả NCC sinh phiếu trả NCC nháp qua `setSupplierReturnPort` (purchasing import inventory nên nối ở `product/index.ts`); nguồn `return_request` thì phát `inventory.return_inspected`.
 - Dòng phiếu chèn với `created_at` lệch từng mili giây để đọc đúng thứ tự nhập.
 
+## Nhắc việc (#209)
+
+`service/tasks.ts` (Documents/21 §14.2): `stock_document.approve` (phiếu `pending` trừ kiểm hàng hoàn, 24 giờ từ lần vào `pending` gần nhất qua `lastEntries`), `stock_document.inspection` (kiểm hàng hoàn `draft`/`pending`, xuất huỷ chờ xử lý bị từ chối chưa chọn cách xử lý như `needsDecision`; 24 giờ từ lúc lập).
+
 ## Quyền ở API (`api/routes.ts`)
 
 `inventory.stock.view` xem tồn (lọc `belowMin`, `quarantine`, `negative` gộp AND; `summary` không theo lọc) và thẻ kho; `inventory.reorder.manage` đặt ngưỡng. `inventory.cost.view` thấy giá vốn, giá trị tồn, giá trên thẻ kho (đọc từ DB mỗi request, `getAccess(res)`). `inventory.receipt.create`, `inventory.document.approve` dành cho phiếu kho (mục 15.3).

@@ -48,3 +48,8 @@ export function severityOf(anchor: Date | null, dueAt: Date | null, now: Date): 
   if (!anchor) return 'info';
   return left <= (dueAt.getTime() - anchor.getTime()) / 4 ? 'due_soon' : 'info';
 }
+
+/** Việc có hạn = mốc + thời hạn; mức theo `severityOf`. */
+export function withinRow(refId: string, title: string, detail: string, anchor: Date, withinMs: number): TaskRow {
+  return { refId, title, detail, anchor, dueAt: new Date(anchor.getTime() + withinMs) };
+}

@@ -6,11 +6,13 @@ import { registerFulfillmentOpenApi } from './api/openapi.ts';
 import { fulfillmentRouter } from './api/routes.ts';
 import { allocationJobs, onAllocationJob, onStockChanged, onStocktakePosted } from './service/allocation.ts';
 import type { FulfillmentContext } from './service/packages.ts';
+import { fulfillmentTasks } from './service/tasks.ts';
 
 export const fulfillmentModule: ModuleDefinition = {
   name: 'fulfillment',
   router: fulfillmentRouter,
   openapi: registerFulfillmentOpenApi,
+  tasks: fulfillmentTasks,
   async startBackground(ctx) {
     // Phân hàng cho kiện (#199 phần b): tồn đổi thì chạy một lượt cho SKU đó; kiện huỷ, ghép SKU, dỡ kiện xếp việc nền.
     const allocation = ctx as FulfillmentContext;
