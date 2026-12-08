@@ -40,3 +40,15 @@ export function sortTasks(items: readonly TaskItem[]): TaskItem[] {
 export function permittedSources(sources: readonly TaskSource[], permissions: ReadonlySet<string>): TaskSource[] {
   return sources.filter((s) => permissions.has(s.permission));
 }
+
+/**
+ * Số nguồn một request GET /tasks chạy cùng lúc theo `DB_POOL_MAX` của tiến trình api (mỗi nguồn cầm một kết nối).
+ * Chuông việc cần làm gọi lại /tasks cho mọi người đang mở app sau mỗi lần ghi, còn chuỗi khoá phiên đã dùng tới nửa
+ * pool: một request lấy khoảng một phần ba pool, ít nhất 2 (không thì không lợi gì), tối đa 4; pool dưới 4 thì chạy lần
+ * lượt. Api staging pool 7 → 2 nguồn một lúc, 15 nguồn ≈ 1,5 giây (lần lượt ≈ 2,9 giây). #606 lấy một phần tư pool,
+ * tính theo pool 19 nhưng 19 là của worker: pool 7 của api ra 1, vẫn chạy lần lượt.
+ */
+export function sourceConcurrency(poolMax: number): number {
+  if (poolMax < 4) return 1;
+  return Math.min(4, Math.max(2, Math.floor(poolMax / 3)));
+}

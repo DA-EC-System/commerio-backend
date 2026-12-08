@@ -2,7 +2,7 @@ import { env } from '../../../../shared/config/env.ts';
 import { withCompany } from '../../../../shared/db/client.ts';
 import { logger } from '../../../../shared/logger.ts';
 import type { TaskSource } from '../../../../shared/tasks.ts';
-import { permittedSources, sortTasks, type TaskItem, toTaskItem } from '../domain/tasks.ts';
+import { permittedSources, sortTasks, sourceConcurrency, type TaskItem, toTaskItem } from '../domain/tasks.ts';
 
 /**
  * Việc của công ty theo quyền có hiệu lực. Mỗi nguồn chạy trong giao dịch riêng: một câu lỗi làm hỏng cả giao dịch
@@ -33,14 +33,9 @@ export async function listTasks(
   return { items: sortTasks(items), failedSources };
 }
 
-/**
- * Số nguồn của một request chạy cùng lúc: mỗi nguồn cầm một kết nối. Chuông việc cần làm gọi lại GET /tasks cho mọi người
- * đang mở app sau mỗi lần ghi, vài request cùng lúc không được chiếm gần hết pool, còn chuỗi khoá phiên đã dùng tới nửa
- * pool (`withSessionLock`). Nên một request lấy tối đa một phần tư pool và không quá 4 (staging pool 19: 4 nguồn, 15 nguồn
- * thành 4 đợt ≈ 0,75 giây).
- */
+/** Số nguồn chạy cùng lúc theo pool của tiến trình này (luật ở `sourceConcurrency`) */
 export function taskSourceConcurrency(): number {
-  return Math.max(1, Math.min(4, Math.floor(env.DB_POOL_MAX / 4)));
+  return sourceConcurrency(env.DB_POOL_MAX);
 }
 
 /** `fn` cho từng phần tử, cùng lúc không quá `limit`; kết quả đúng thứ tự đầu vào. `fn` tự bắt lỗi của nó. */
