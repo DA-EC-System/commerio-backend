@@ -25,6 +25,8 @@ const SOURCE_LABEL: Record<OrderSource, string> = { marketplace: 'Sàn', inbox: 
 const COST_COLUMNS: Column<ReportFigures>[] = [
   ['Giá vốn', (f) => f.cogs],
   ['Lãi gộp', (f) => f.profit],
+  ['Lãi đã quyết toán', (f) => f.profitSettled],
+  ['Lãi ước tính', (f) => f.profitEstimated],
 ];
 
 /** Cột số theo `ReportFigures`; thiếu quyền giá vốn thì không có cột Giá vốn, Lãi gộp (D18). */

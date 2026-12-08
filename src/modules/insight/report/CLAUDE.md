@@ -18,6 +18,7 @@ Mỗi lần gọi gom thẳng `finance.ledger_entries` qua `finance.getDailyLedg
 | `net` | Thực nhận: mọi dòng tiền còn lại, trừ `cogs`, `cogs_reversal` |
 | `cogs`, `profit` | Giá vốn (âm), lãi gộp = `net` + `cogs`; `null` khi thiếu `inventory.cost.view` |
 | `cashCollected` | Phần `net` từ dòng thực tế |
+| `profitSettled`, `profitEstimated` | Phần `profit` của đơn đã quyết toán và của đơn còn dòng tiền ước tính chưa bị thay (xếp theo đơn vì giá vốn không mang cờ ước tính; dòng không gắn đơn theo cờ của dòng); cộng lại bằng `profit`, `null` như `profit` (Thành chốt 03/12/2026). CSV thêm hai cột "Lãi đã quyết toán", "Lãi ước tính" |
 | `platformFee`, `shippingFee` | Bốn loại `fee_*`; `shipping_cost` + `shipping_income` |
 | `paymentFee` | Luôn 0 |
 | `estimated` | Còn dòng tiền ước tính; `feesPending` bằng nó, giữ cho bên gọi cũ |

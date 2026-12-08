@@ -8,6 +8,7 @@ const row = (over: Partial<DayRow> = {}): DayRow => ({
   net: '80000.00',
   cogs: '-60000.00',
   cashCollected: '80000.00',
+  profitSettled: '20000.00',
   platformFee: '-15000.00',
   shippingFee: '-5000.00',
   estimated: false,
@@ -16,7 +17,7 @@ const row = (over: Partial<DayRow> = {}): DayRow => ({
 
 describe('sumFigures (Documents/21 §21.5)', () => {
   it('cộng các dòng thành số nguyên đồng; lãi gộp = thực nhận + giá vốn; estimated là OR', () => {
-    const f = sumFigures([row(), row({ cashCollected: '0', estimated: true })], true);
+    const f = sumFigures([row(), row({ cashCollected: '0', profitSettled: '0', estimated: true })], true);
     expect(f).toEqual({
       revenue: 200000,
       net: 160000,
@@ -26,13 +27,22 @@ describe('sumFigures (Documents/21 §21.5)', () => {
       shippingFee: -10000,
       cogs: -120000,
       profit: 40000,
+      profitSettled: 20000,
+      profitEstimated: 20000,
       estimated: true,
       feesPending: true,
     });
   });
 
   it('không có quyền giá vốn: cogs, profit là null, thực nhận vẫn trả', () => {
-    expect(sumFigures([row()], false)).toMatchObject({ revenue: 100000, net: 80000, cogs: null, profit: null });
+    expect(sumFigures([row()], false)).toMatchObject({
+      revenue: 100000,
+      net: 80000,
+      cogs: null,
+      profit: null,
+      profitSettled: null,
+      profitEstimated: null,
+    });
   });
 
   it('không có dòng: mọi số 0, cogs/profit 0 hoặc null theo quyền', () => {
@@ -45,6 +55,8 @@ describe('sumFigures (Documents/21 §21.5)', () => {
       shippingFee: 0,
       cogs: 0,
       profit: 0,
+      profitSettled: 0,
+      profitEstimated: 0,
       estimated: false,
       feesPending: false,
     });

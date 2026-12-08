@@ -18,11 +18,20 @@ export async function shopOf(companyId: string, shopName: string): Promise<strin
 /** Một dòng sổ tiền (mặc định thực tế); trả id. Tiền có dấu như sổ: khoản ra âm. */
 export async function ledgerRow(
   companyId: string,
-  row: { kind: string; amount: number; day: string; shopId?: string | null; estimate?: boolean; sourceId?: string; reason?: string },
+  row: {
+    kind: string;
+    amount: number;
+    day: string;
+    shopId?: string | null;
+    estimate?: boolean;
+    sourceId?: string;
+    reason?: string;
+    orderId?: string;
+  },
 ): Promise<string> {
   const { rows } = await testPool().query<{ id: string }>(
-    `insert into finance.ledger_entries (company_id, kind, amount, is_estimate, occurred_on, shop_id, source_type, source_id, reason)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    `insert into finance.ledger_entries (company_id, kind, amount, is_estimate, occurred_on, shop_id, source_type, source_id, reason, order_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
     [
       companyId,
       row.kind,
@@ -33,6 +42,7 @@ export async function ledgerRow(
       row.sourceId ? 'package' : null,
       row.sourceId ?? null,
       row.reason ?? null,
+      row.orderId ?? null,
     ],
   );
   return rows[0]!.id;

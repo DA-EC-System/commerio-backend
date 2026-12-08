@@ -31,6 +31,13 @@ export const ReportFigures = z
     shippingFee: money,
     cogs: money.nullable().meta({ description: 'Giá vốn, âm như sổ; `null` khi thiếu `inventory.cost.view`' }),
     profit: money.nullable().meta({ description: 'Lãi gộp = `net` + `cogs`; `null` khi thiếu `inventory.cost.view`' }),
+    profitSettled: money.nullable().meta({
+      description:
+        'Lãi gộp của đơn đã quyết toán (mọi dòng tiền của đơn là thực tế), gồm giá vốn của đơn đó; dòng không gắn đơn theo cờ ước tính của dòng. `null` như `profit`',
+    }),
+    profitEstimated: money
+      .nullable()
+      .meta({ description: 'Lãi gộp của đơn còn dòng ước tính; `profitSettled + profitEstimated = profit`. `null` như `profit`' }),
     estimated: z.boolean().meta({ description: 'Còn dòng tiền ước tính chưa có số quyết toán thay: FE gắn nhãn "Ước tính"' }),
     feesPending: z.boolean().meta({ description: 'Bằng `estimated`, giữ cho bên gọi cũ' }),
   })
