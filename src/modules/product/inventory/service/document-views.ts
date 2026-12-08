@@ -3,6 +3,7 @@
 import { getStatusHistory } from '../../../core/index.ts';
 import { getVariants } from '../../catalog/index.ts';
 import { decreaseOf, type DocType, type ManualDocType, needsDecision } from '../domain/stock-document.ts';
+import { isOpeningCostMissing } from '../domain/opening-cost.ts';
 import { toDong } from '../domain/stock.ts';
 import { type DocLineRow, type DocRow, docRefsOf, docsFromDocs, linesOfDocs } from '../repository/documents.ts';
 import { namesOf, type Viewer } from './views.ts';
@@ -144,6 +145,8 @@ export async function detail(row: DocRow, viewer: Pick<Viewer, 'canCost' | 'plat
         }),
         ...(pending && { locked: decreaseOf(row.kind as ManualDocType, l) }),
         unitCost: viewer.canCost && l.unitCost !== null ? toDong(l.unitCost) : null,
+        // Cờ cho mọi người xem, không lộ giá: người thiếu quyền xem giá vốn biết phiếu chưa gửi duyệt được (Documents/21 §15.2)
+        costMissing: row.isOpening && isOpeningCostMissing(l),
       };
     }),
     statusHistory: await getStatusHistory(DOC_ENTITY, row.id),
