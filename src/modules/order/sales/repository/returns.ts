@@ -25,11 +25,20 @@ function where(f: ReturnFilter, withStatus = true): SQL | undefined {
     withStatus && f.status ? eq(returnRequests.status, f.status) : undefined,
     f.source ? eq(returnRequests.source, f.source) : undefined,
     f.orderId ? eq(returnRequests.orderId, f.orderId) : undefined,
-    pattern ? or(ilike(returnRequests.code, pattern), ilike(orders.code, pattern), ilike(customers.name, pattern)) : undefined,
+    pattern
+      ? or(
+          ilike(returnRequests.code, pattern),
+          ilike(orders.code, pattern),
+          ilike(customers.name, pattern),
+          // Mã in trên kiện sàn gửi về và mã đơn sàn: màn quét nhận tìm yêu cầu theo mọi mã `receive` nhận (#363).
+          ilike(returnRequests.returnTrackingCode, pattern),
+          ilike(orders.externalOrderId, pattern),
+        )
+      : undefined,
   );
 }
 
-export type ReturnListRow = ReturnRow & { orderCode: string; customerName: string | null; totalQty: number };
+export type ReturnListRow = ReturnRow & { orderCode: string; externalOrderId: string | null; customerName: string | null; totalQty: number };
 
 /** Một trang, mới trước, và số theo trạng thái (không theo `status` của bộ lọc) cho tab. */
 export async function findReturnPage(f: ReturnFilter, page: number, pageSize: number) {
@@ -37,7 +46,7 @@ export async function findReturnPage(f: ReturnFilter, page: number, pageSize: nu
   const totalQty = sql<number>`(select coalesce(sum(l.quantity), 0)::int from "order".return_request_lines l where l.request_id = ${returnRequests.id})`;
   const [rows, [total], byStatus] = await Promise.all([
     db
-      .select({ r: returnRequests, orderCode: orders.code, customerName: customers.name, totalQty })
+      .select({ r: returnRequests, orderCode: orders.code, externalOrderId: orders.externalOrderId, customerName: customers.name, totalQty })
       .from(returnRequests)
       .innerJoin(orders, eq(orders.id, returnRequests.orderId))
       .leftJoin(customers, eq(customers.id, orders.customerId))
@@ -64,7 +73,9 @@ export async function findReturnPage(f: ReturnFilter, page: number, pageSize: nu
       .groupBy(returnRequests.status),
   ]);
   return {
-    items: rows.map((x): ReturnListRow => ({ ...x.r, orderCode: x.orderCode, customerName: x.customerName, totalQty: Number(x.totalQty) })),
+    items: rows.map(
+      (x): ReturnListRow => ({ ...x.r, orderCode: x.orderCode, externalOrderId: x.externalOrderId, customerName: x.customerName, totalQty: Number(x.totalQty) }),
+    ),
     total: Number(total!.n),
     byStatus: new Map(byStatus.map((s) => [s.status, Number(s.n)])),
   };
@@ -78,7 +89,7 @@ export async function findReturn(id: string, opts: { lock?: boolean } = {}): Pro
 
 export async function findReturnOrder(orderId: string) {
   const [row] = await getDb()
-    .select({ id: orders.id, code: orders.code, status: orders.status, customerName: customers.name, shopId: orders.shopId })
+    .select({ id: orders.id, code: orders.code, externalOrderId: orders.externalOrderId, status: orders.status, customerName: customers.name, shopId: orders.shopId })
     .from(orders)
     .leftJoin(customers, eq(customers.id, orders.customerId))
     .where(eq(orders.id, orderId));

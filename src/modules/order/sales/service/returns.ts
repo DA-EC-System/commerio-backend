@@ -64,7 +64,8 @@ export async function returnView(ctx: SalesContext, row: ReturnRow, opts: ViewOp
   return {
     id: row.id,
     code: row.code,
-    order: { id: row.orderId, code: order!.code },
+    order: { id: row.orderId, code: order!.code, externalOrderId: order!.externalOrderId },
+    returnTrackingCode: row.returnTrackingCode,
     source: row.source,
     kind: row.kind,
     shopId: row.shopId,
@@ -89,7 +90,6 @@ export async function returnView(ctx: SalesContext, row: ReturnRow, opts: ViewOp
       packageId: l.packageId,
       packageCode: l.packageCode,
     })),
-    returnTrackingCode: row.returnTrackingCode,
     inspection: row.inspectionId ? { type: 'stock_document' as const, id: row.inspectionId, number: row.inspectionNumber ?? '' } : null,
     receivedAt: row.receivedAt?.toISOString() ?? null,
     receivedBy: row.receivedBy ? { id: row.receivedBy, name: people[0]?.fullName ?? '' } : null,
@@ -142,7 +142,8 @@ export async function listReturns(ctx: SalesContext, companyId: string, q: Retur
       items: items.map((r) => ({
         id: r.id,
         code: r.code,
-        order: { id: r.orderId, code: r.orderCode },
+        order: { id: r.orderId, code: r.orderCode, externalOrderId: r.externalOrderId },
+        returnTrackingCode: r.returnTrackingCode,
         source: r.source,
         kind: r.kind,
         shopId: r.shopId,

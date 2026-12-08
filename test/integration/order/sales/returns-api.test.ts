@@ -170,6 +170,24 @@ describe('xem yêu cầu trả (§20)', () => {
     expect((await auth(app().get('/api/v1/returns/khong-phai-uuid'))).status).toBe(404);
   });
 
+  it('#363: tìm theo mã vận đơn chiều về (TRRET…, JNTCR…) và mã đơn sàn; danh sách trả hai mã này để màn quét khớp', async () => {
+    const tiktok = await seedReturn('awaiting_return');
+    const lazada = await seedReturn('awaiting_return');
+    const trret = `TRRET${randomUUID().slice(0, 8)}`;
+    const jntcr = `JNTCR${randomUUID().slice(0, 8)}`;
+    await testPool().query(`update "order".return_requests set return_tracking_code = $2 where id = $1`, [tiktok.id, trret]);
+    await testPool().query(`update "order".return_requests set return_tracking_code = $2 where id = $1`, [lazada.id, jntcr]);
+    const search = async (q: string) =>
+      ReturnListResponse.parse((await auth(app().get(`/api/v1/returns?search=${encodeURIComponent(q)}`))).body).items.map((i) => i.code);
+    expect(await search(trret)).toEqual([tiktok.code]);
+    expect(await search(jntcr.toLowerCase())).toEqual([lazada.code]);
+    expect(await search(lazada.externalOrderId)).toEqual([lazada.code]);
+    const list = ReturnListResponse.parse((await auth(app().get(`/api/v1/returns?search=${trret}`))).body);
+    expect(list.items[0]).toMatchObject({ returnTrackingCode: trret, order: { externalOrderId: tiktok.externalOrderId } });
+    const d = await detail(tiktok.id);
+    expect(d).toMatchObject({ returnTrackingCode: trret, order: { externalOrderId: tiktok.externalOrderId } });
+  });
+
   it('thiếu token 401, Kho không có sales.return.process thì 403 trước khi kiểm body', async () => {
     const r = await seedReturn('requested');
     expect((await app().get('/api/v1/returns')).status).toBe(401);

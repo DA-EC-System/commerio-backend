@@ -27,7 +27,10 @@ export const ReturnRequestSummary = z
   .object({
     id: z.uuid(),
     code: z.string(),
-    order: z.object({ id: z.uuid(), code: z.string() }),
+    order: z
+      .object({ id: z.uuid(), code: z.string(), externalOrderId: z.string().nullable().meta({ description: 'Mã đơn trên sàn; null với đơn tạo tay (#363)' }) })
+      .strict(),
+    returnTrackingCode: z.string().nullable().meta({ description: 'Mã vận đơn chiều về in trên kiện khách gửi trả; màn quét nhận khớp theo mã này (#363)' }),
     source: z.enum(['marketplace', 'inbox', 'manual']),
     kind: z.enum(['return', 'refund']).meta({ description: '`refund`: chỉ hoàn tiền, khách giữ hàng; không có bước `accept`' }),
     shopId: z.uuid().nullable(),
@@ -77,7 +80,6 @@ export const ReturnRequest = ReturnRequestSummary.extend({
       })
       .strict(),
   ),
-  returnTrackingCode: z.string().nullable(),
   inspection: z.object({ type: z.literal('stock_document'), id: z.uuid(), number: z.string() }).strict().nullable(),
   receivedAt: z.iso.datetime().nullable(),
   receivedBy: UserRef.nullable(),
