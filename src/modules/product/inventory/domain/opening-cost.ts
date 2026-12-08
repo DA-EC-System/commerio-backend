@@ -7,11 +7,16 @@ export interface OpeningCostLine {
   unitCost: string | null;
 }
 
-/** Lỗi theo dòng khi gửi duyệt, ghi sổ: dòng có số đếm > 0 mà chưa có giá vốn. Dòng đếm 0 hay chưa đếm không cần giá. */
+/** Dòng có số đếm > 0 mà chưa có giá vốn. Dòng đếm 0 hay chưa đếm không cần giá. */
+export function isOpeningCostMissing(l: OpeningCostLine): boolean {
+  return (l.countedQty ?? 0) > 0 && l.unitCost === null;
+}
+
+/** Lỗi theo dòng khi gửi duyệt, ghi sổ: dòng thiếu giá vốn theo `isOpeningCostMissing`. */
 export function missingOpeningCosts(lines: readonly OpeningCostLine[]): Record<string, string> {
   const errors: Record<string, string> = {};
   lines.forEach((l, i) => {
-    if ((l.countedQty ?? 0) > 0 && l.unitCost === null) errors[`lines.${i}.unitCost`] = 'Nhập giá vốn đầu kỳ cho dòng có số đếm';
+    if (isOpeningCostMissing(l)) errors[`lines.${i}.unitCost`] = 'Nhập giá vốn đầu kỳ cho dòng có số đếm';
   });
   return errors;
 }
