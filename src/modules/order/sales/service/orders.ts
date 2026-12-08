@@ -120,8 +120,9 @@ function flagsOf(o: OrderViewRow, f: Facts, now: number): OrderFlag[] {
   // Suy ra (`cancellingSql`): lệnh huỷ chờ sàn, hoặc còn kiện chờ mở vì món đã huỷ.
   if (o.cancelling) flags.push('cancelling');
   if (o.platformCancelled) flags.push('platform_cancelled');
-  // Hạn bàn giao (#432): đơn Đang huỷ không phải gửi nên không mang; cùng điều kiện với `flagCondition`.
-  const shipFlag = open && !o.cancelling ? shipByFlag({ shipBy: o.shipBy, startAt: o.placedAt ?? o.createdAt, packages: statuses, now }) : null;
+  // Hạn bàn giao (#432): đơn sàn đã huỷ cả đơn (còn kiện chờ mở để huỷ) không phải giao nên không mang; đơn mới gửi lệnh
+  // huỷ (`cancel_pending`) vẫn mang vì sàn có thể từ chối (review #546). Cùng điều kiện với `flagCondition`.
+  const shipFlag = open && !o.platformCancelledAwaitingOpen ? shipByFlag({ shipBy: o.shipBy, startAt: o.placedAt ?? o.createdAt, packages: statuses, now }) : null;
   if (shipFlag) flags.push(shipFlag);
   if (f.openReturns > 0) flags.push('return_requested');
   if (o.shopDisconnected) flags.push('shop_disconnected');

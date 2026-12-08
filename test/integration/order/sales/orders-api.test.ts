@@ -140,7 +140,7 @@ describe('GET /sales/orders (#105)', () => {
     for (const i of page.items) expect(i.flags).toContain('cancelling');
   });
 
-  it('cờ hạn bàn giao: due_soon khi còn ≤ 25% tính từ lúc đặt, overdue khi tới hạn; lọc bằng SQL, đơn Đang huỷ không mang (#432)', async () => {
+  it('cờ hạn bàn giao: due_soon khi còn ≤ 25% tính từ lúc đặt, overdue khi tới hạn; lọc bằng SQL; đơn đã gửi lệnh huỷ vẫn mang, đơn sàn đã huỷ cả đơn không mang (#432)', async () => {
     const own = await createCompany();
     const tag = randomUUID().slice(0, 6);
     const H = 3_600_000;
@@ -158,8 +158,20 @@ describe('GET /sales/orders (#105)', () => {
     await add('lateIngest', 'pending', 40, 8); // đặt 40 giờ trước, app vừa nhận: 8/48 → due_soon (tính từ lúc đặt)
     await add('overdue', 'pending', 20, -1); // quá hạn 1 giờ
     await add('handedOver', 'in_transit', 20, -1); // quá hạn nhưng đã bàn giao: không cờ
-    await add('cancellingOverdue', 'pending', 20, -1);
-    await testPool().query(`update "order".orders set cancel_pending = true where id = $1`, [ids432.cancellingOverdue]);
+    // Đã gửi lệnh huỷ, sàn chưa huỷ: sàn có thể từ chối nên người bán vẫn phải giao, cờ tính như đơn thường (review #546).
+    await add('cancelPendingOverdue', 'pending', 20, -1);
+    await testPool().query(`update "order".orders set cancel_pending = true where id = $1`, [ids432.cancelPendingOverdue]);
+    // Sàn đã huỷ cả đơn, kiện đã đóng còn chờ mở để huỷ: không còn phải giao, không cờ.
+    await add('platformCancelledOverdue', 'pending', 20, -1);
+    await testPool().query(
+      `with l as (update "order".order_lines set cancelled_qty = quantity where order_id = $1 returning id)
+       update "order".package_lines set pending_drop_qty = quantity where order_line_id in (select id from l)`,
+      [ids432.platformCancelledOverdue],
+    );
+    await testPool().query(
+      `update "order".packages set status = 'packed', needs_open = true, open_purpose = 'cancel' where order_id = $1`,
+      [ids432.platformCancelledOverdue],
+    );
 
     const list = async (q: string) => {
       const res = await app().get(`/api/v1/sales/orders?pageSize=50${q}`).set('Authorization', `Bearer ${own.ceo.token}`);
@@ -167,7 +179,7 @@ describe('GET /sales/orders (#105)', () => {
       return OrderSummaryPage.parse(res.body);
     };
     expect((await list('&flag=due_soon')).items.map((i) => i.id).sort()).toEqual([ids432.dueSoon, ids432.lateIngest].sort());
-    expect((await list('&flag=overdue')).items.map((i) => i.id)).toEqual([ids432.overdue]);
+    expect((await list('&flag=overdue')).items.map((i) => i.id).sort()).toEqual([ids432.overdue, ids432.cancelPendingOverdue].sort());
     // Hàm domain và câu SQL cùng kết quả: cờ trong `flags` khớp bộ lọc trên mọi đơn.
     const expected: Record<string, string | null> = {
       early: null,
@@ -175,7 +187,8 @@ describe('GET /sales/orders (#105)', () => {
       lateIngest: 'due_soon',
       overdue: 'overdue',
       handedOver: null,
-      cancellingOverdue: null,
+      cancelPendingOverdue: 'overdue',
+      platformCancelledOverdue: null,
     };
     const byId = new Map((await list('')).items.map((i) => [i.id, i.flags]));
     for (const [key, flag] of Object.entries(expected)) {

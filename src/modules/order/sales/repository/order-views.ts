@@ -4,7 +4,7 @@ import { getDb } from '../../../../shared/db/client.ts';
 import { PRE_HANDOVER } from '../../fulfillment/index.ts';
 import { DUE_SOON_PARTS } from '../domain/order.ts';
 import { OPEN_RETURN_STATUSES } from '../domain/return.ts';
-import { cancellingSql, unmappedLine } from './orders.ts';
+import { cancellingSql, platformCancelledAwaitingOpenSql, unmappedLine } from './orders.ts';
 import { customers, orderLines, orders, returnRequests } from './schema.ts';
 
 const containsPattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -45,7 +45,7 @@ const openReturn = () => inArray(returnRequests.status, [...OPEN_RETURN_STATUSES
  * Phần chung của `due_soon`, `overdue` (#432), cùng điều kiện với `shipByFlag` và `flagsOf`: đơn còn mở, có hạn,
  * không Đang huỷ, còn kiện chưa bàn giao (`PRE_HANDOVER`).
  */
-const shipByOpen = sql`${orders.status} in ('unpaid', 'processing') and ${orders.shipBy} is not null and not ${cancellingSql}
+const shipByOpen = sql`${orders.status} in ('unpaid', 'processing') and ${orders.shipBy} is not null and not ${platformCancelledAwaitingOpenSql}
   and exists (select 1 from "order".packages p where p.order_id = ${orders.id}
     and p.status in (${sql.join(
       PRE_HANDOVER.map((s) => sql`${s}`),
@@ -94,7 +94,12 @@ function flagCondition(flag: SqlFlag, now: Date): SQL {
 }
 
 /** `cancelling`: cờ Đang huỷ suy ra (`cancellingSql`), không phải cột. */
-export type OrderViewRow = typeof orders.$inferSelect & { customer: { id: string; name: string; phone: string } | null; cancelling: boolean };
+export type OrderViewRow = typeof orders.$inferSelect & {
+  customer: { id: string; name: string; phone: string } | null;
+  cancelling: boolean;
+  /** Sàn đã huỷ cả đơn, còn kiện chờ mở để huỷ (`platformCancelledAwaitingOpenSql`): không mang cờ hạn bàn giao. */
+  platformCancelledAwaitingOpen: boolean;
+};
 
 // Đơn sàn không có `payment_method` (sàn thu hộ): COD theo `is_cod`, còn lại là trả trước.
 const paymentCondition = (m: 'prepaid' | 'cod') =>
@@ -120,7 +125,11 @@ function where(f: OrderFilter): SQL | undefined {
 
 async function select(condition: SQL | undefined, limit = 1, offset = 0): Promise<OrderViewRow[]> {
   const rows = await getDb()
-    .select({ order: orders, cancelling: cancellingSql, customer: { id: customers.id, name: customers.name, phone: customers.phone } })
+    .select({
+      order: orders,
+      cancelling: cancellingSql,
+      platformCancelledAwaitingOpen: platformCancelledAwaitingOpenSql,
+      customer: { id: customers.id, name: customers.name, phone: customers.phone } })
     .from(orders)
     .leftJoin(customers, eq(customers.id, orders.customerId))
     .where(condition)
@@ -130,6 +139,7 @@ async function select(condition: SQL | undefined, limit = 1, offset = 0): Promis
   return rows.map((r) => ({
     ...r.order,
     cancelling: r.cancelling === true,
+    platformCancelledAwaitingOpen: r.platformCancelledAwaitingOpen === true,
     customer: r.customer?.id ? { id: r.customer.id, name: r.customer.name ?? '', phone: r.customer.phone ?? '' } : null,
   }));
 }

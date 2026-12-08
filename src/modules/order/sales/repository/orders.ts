@@ -73,14 +73,20 @@ const LINE_INFO_COLUMNS = [
  * mở hết kiện đó thì cờ tự hết; không lưu nên không kẹt (test đêm 18/11/2026, DH-B03). Huỷ một phần món (25 §8.3 Huỷ
  * dòng, KH-B09) không bật cờ đơn: kiện mang cờ chờ mở, đơn chạy tiếp. Kiện chờ mở vì kiểm kê hay chia lại không tính.
  */
-export const cancellingSql = sql<boolean>`(${orders.status} in ('unpaid', 'processing') and (${orders.cancelPending} or (
+/**
+ * Sàn đã huỷ cả đơn mà còn kiện chưa huỷ chờ mở để huỷ (nhánh thứ hai của `cancellingSql`). Đơn này không còn phải giao
+ * nên không mang cờ hạn bàn giao; đơn chỉ có `cancel_pending` thì vẫn mang, vì sàn có thể từ chối huỷ (review #546).
+ */
+export const platformCancelledAwaitingOpenSql = sql<boolean>`(
   (${orders.platformCancelled}
     or not exists (select 1 from "order".order_lines ol where ol.order_id = ${orders.id} and ol.cancelled_qty < ol.quantity))
   and exists (
     select 1 from "order".packages p
     where p.order_id = ${orders.id} and p.status <> 'cancelled' and p.needs_open
       and (p.open_purpose = 'cancel' or (p.open_purpose = 'edit' and exists (
-        select 1 from "order".package_lines pl where pl.package_id = p.id and pl.pending_drop_qty > 0)))))))`;
+        select 1 from "order".package_lines pl where pl.package_id = p.id and pl.pending_drop_qty > 0)))))`;
+
+export const cancellingSql = sql<boolean>`(${orders.status} in ('unpaid', 'processing') and (${orders.cancelPending} or ${platformCancelledAwaitingOpenSql}))`;
 
 /** Cờ Đang huỷ suy ra của một đơn (`cancellingSql`), đọc trong giao dịch của bên gọi (thấy cả ghi chưa commit). */
 export async function isCancelling(orderId: string): Promise<boolean> {
