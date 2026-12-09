@@ -8,6 +8,10 @@ import { defineMachine } from '../../../core/index.ts';
 export const CONFIG_KINDS = ['fee', 'tax_regime', 'tax_rules', 'mismatch_threshold', 'min_margin', 'account_map'] as const;
 export type ConfigKind = (typeof CONFIG_KINDS)[number];
 
+/** Loại cấu hình tạo nhanh được ở thiết lập ban đầu (Documents/21 §21.4 `POST /finance/configs/quick`). */
+export const QUICK_KINDS = ['fee', 'tax_regime', 'tax_rules'] as const;
+export type QuickKind = (typeof QUICK_KINDS)[number];
+
 /** Tên loại cấu hình người dùng thấy (chép `CONFIG_KINDS` của FE `src/features/finance/lifecycleShared.ts`). */
 const CONFIG_KIND_NAMES: Record<ConfigKind, string> = {
   fee: 'Phí sàn',

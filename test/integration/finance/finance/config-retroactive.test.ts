@@ -8,6 +8,7 @@ import { addMember, createCompany } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
 import { createOrder } from '../../helpers/sales.ts';
+import { insertShop } from './shop-helpers.ts';
 
 // Phiên bản có ngày hiệu lực đã qua (#230; Documents/25 §10.4 "Luật hồi tố", 21 §21.4 `approve`): sang thẳng `active`
 // và ghi dòng `adjustment` cho các kiện trong khoảng hồi tố, mỗi dòng có lý do, không sửa dòng cũ. Doanh nghiệp: lãi
@@ -60,7 +61,7 @@ async function approve(author: Client, approver: Client, body: object) {
 
 async function setup() {
   const c = await createCompany();
-  const shopId = randomUUID();
+  const shopId = await insertShop(c.companyId);
   const oldFee = await activeConfig(c.companyId, 'fee', shopId, fee());
   await activeConfig(c.companyId, 'tax_regime', null, { regime: 'household' });
   await activeConfig(c.companyId, 'tax_rules', null, rules);

@@ -7,6 +7,7 @@ import { hashPassword } from '#src/modules/core/identity/service/passwords.ts';
 import { createCompany, uniqueEmail } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { login, PASSWORD, testApp } from '../../helpers/http.ts';
+import { insertShop } from './shop-helpers.ts';
 
 const as = (token: string) => ({
   get: (path: string) => request(testApp()).get(`/api/v1${path}`).set('Authorization', `Bearer ${token}`),
@@ -39,6 +40,7 @@ const template = (shopType: string) => ({
 
 let admin: string;
 let ceo: string;
+let ceoCompany: string;
 beforeAll(async () => {
   const email = uniqueEmail('qtnt');
   await testPool().query(
@@ -46,7 +48,9 @@ beforeAll(async () => {
     [email, await hashPassword(PASSWORD)],
   );
   admin = (await login(email)).token;
-  ceo = (await createCompany({ optionalModules: [] })).ceo.token;
+  const company = await createCompany({ optionalModules: [] });
+  ceo = company.ceo.token;
+  ceoCompany = company.companyId;
 });
 
 describe('biểu phí mẫu (Documents/21 §21.6)', () => {
@@ -94,7 +98,7 @@ describe('biểu phí mẫu (Documents/21 §21.6)', () => {
   it('cấu hình phí dựng từ mẫu ghi sourceTemplate; mẫu đổi sau khi bản đã áp dụng thì templateOutdated; templateId với loại khác 422', async () => {
     const shopType = `c_${randomUUID().slice(0, 8)}`;
     const t = (await as(admin).post('/platform/fee-templates', template(shopType))).body;
-    const shopId = randomUUID();
+    const shopId = await insertShop(ceoCompany);
     const config = await as(ceo).post('/finance/configs', { kind: 'fee', shopId, payload: PAYLOAD, effectiveFrom: '2026-12-01', templateId: t.id });
     expect(config.status, JSON.stringify(config.body)).toBe(201);
     expect(config.body).toMatchObject({ sourceTemplate: { id: t.id, platform: 'lazada', shopType, version: 1 }, templateOutdated: false });
@@ -102,7 +106,7 @@ describe('biểu phí mẫu (Documents/21 §21.6)', () => {
     const wrongKind = await as(ceo).post('/finance/configs', { kind: 'min_margin', payload: { pct: 10 }, effectiveFrom: '2026-12-01', templateId: t.id });
     problem(wrongKind, 422, 'validation_failed');
     expect(wrongKind.body.errors).toHaveProperty('templateId');
-    const missing = await as(ceo).post('/finance/configs', { kind: 'fee', shopId: randomUUID(), payload: PAYLOAD, effectiveFrom: '2026-12-01', templateId: randomUUID() });
+    const missing = await as(ceo).post('/finance/configs', { kind: 'fee', shopId, payload: PAYLOAD, effectiveFrom: '2026-12-01', templateId: randomUUID() });
     expect(missing.body.errors).toHaveProperty('templateId');
 
     // Bản đã áp dụng (đặt thẳng, bỏ qua luồng duyệt) rồi mẫu đổi: nhắc xem lại.

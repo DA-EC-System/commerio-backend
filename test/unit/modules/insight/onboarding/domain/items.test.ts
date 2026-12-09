@@ -5,11 +5,16 @@ import {
   ONBOARDING_KEYS,
   type OnboardingFacts,
   onboardingItems,
+  REQUIRED_ONBOARDING_KEYS,
 } from '#src/modules/insight/onboarding/domain/items.ts';
 
 const noDraft: DraftConfirmed = { link_skus: null, assign_groups: null, stock_sync: null };
+const noConfig = { taxRegime: false, taxRules: false, fee: false, pending: [] };
+/** Đã có loại hình thuế, quy tắc thuế đang áp dụng. */
+const taxed = { taxRegime: true, taxRules: true, fee: false, pending: [] };
 const blank: OnboardingFacts = {
   profileFilled: false,
+  config: noConfig,
   team: { otherActiveMembers: 0, invitations: 0 },
   shops: { connected: [], setUp: 0, current: null },
   hasProduct: false,
@@ -24,12 +29,13 @@ const only =
     perms.includes(p);
 const item = (facts: OnboardingFacts, key: string) => onboardingItems(facts, all).items.find((i) => i.key === key)!;
 
-const REQUIRED = ['company_profile', 'connect_shop', 'link_skus', 'assign_groups', 'stock_sync', 'order_cutoff', 'opening_stock'];
+const REQUIRED = ['company_profile', 'connect_shop', 'link_skus', 'assign_groups', 'stock_sync', 'fee_config', 'order_cutoff', 'opening_stock'];
 
 /** Công ty đã làm xong mọi mục bắt buộc. */
 const finished: OnboardingFacts = {
   ...blank,
   profileFilled: true,
+  config: taxed,
   shops: { connected: [{ id: 's', status: 'active' }], setUp: 1, current: null },
   opening: { openingPosted: true, pendingOpening: null, hasMoves: true },
 };
@@ -38,17 +44,19 @@ const finished: OnboardingFacts = {
 const setting = (confirmed: Partial<DraftConfirmed>, status = 'connecting'): OnboardingFacts => ({
   ...blank,
   profileFilled: true,
+  config: taxed,
   shops: { connected: [{ id: 's', status }], setUp: 0, current: { id: 's', status, draftConfirmed: { ...noDraft, ...confirmed } } },
 });
 
 describe('onboardingItems: mục (Documents/21 mục 23, đổi 24/11/2026)', () => {
-  it('công ty mới: 7 mục bắt buộc theo thứ tự làm rồi 3 mục tuỳ chọn; chưa xong mục nào; total chỉ đếm mục bắt buộc', () => {
+  it('công ty mới: 8 mục bắt buộc theo thứ tự làm rồi 3 mục tuỳ chọn; chưa xong mục nào; total chỉ đếm mục bắt buộc', () => {
     const r = onboardingItems(blank, all);
     expect(r.items.map((i) => i.key)).toEqual([...ONBOARDING_KEYS]);
     expect(r.items.map((i) => i.key)).toEqual([...REQUIRED, 'first_product', 'invite_staff', 'enable_report']);
     expect(r.items.every((i) => !i.done && i.ref === null)).toBe(true);
     expect(r.items.filter((i) => i.optional).map((i) => i.key)).toEqual(['first_product', 'invite_staff', 'enable_report']);
-    expect(r).toMatchObject({ done: 0, total: 7, completedAt: null });
+    expect(r).toMatchObject({ done: 0, total: 8, completedAt: null });
+    expect(REQUIRED_ONBOARDING_KEYS).toEqual(REQUIRED);
   });
 
   it('mời nhân viên xong khi có thành viên ngoài CEO hoặc đã có lời mời; done không đổi', () => {
@@ -65,10 +73,11 @@ describe('onboardingItems: mục (Documents/21 mục 23, đổi 24/11/2026)', ()
 
   it('gian hàng đang thiết lập: bốn mục thiết lập trỏ tới gian hàng đó, xong theo mốc xác nhận của nháp', () => {
     const f = setting({ link_skus: '2026-11-24T10:00:00.000Z', assign_groups: '2026-11-24T10:00:00.000Z' });
-    expect(item(f, 'connect_shop').done).toBe(true);
+    expect(item(f, 'connect_shop')).toMatchObject({ done: true, ref: { type: 'shop', id: 's' } });
     expect(item(f, 'link_skus')).toMatchObject({ done: true, ref: { type: 'shop', id: 's' } });
     expect(item(f, 'assign_groups')).toMatchObject({ done: true, ref: { type: 'shop', id: 's' } });
     expect(item(f, 'stock_sync')).toMatchObject({ done: false, ref: { type: 'shop', id: 's' } });
+    expect(item(f, 'fee_config')).toMatchObject({ done: false, ref: { type: 'shop', id: 's' } });
     expect(item(f, 'order_cutoff')).toMatchObject({ done: false, ref: { type: 'shop', id: 's' } });
   });
 
@@ -79,7 +88,7 @@ describe('onboardingItems: mục (Documents/21 mục 23, đổi 24/11/2026)', ()
   });
 
   it('có gian hàng đã hoàn tất thiết lập: bốn mục thiết lập xong, không trỏ đi đâu', () => {
-    for (const key of ['link_skus', 'assign_groups', 'stock_sync', 'order_cutoff']) {
+    for (const key of ['link_skus', 'assign_groups', 'stock_sync', 'fee_config', 'order_cutoff']) {
       expect(item(finished, key)).toMatchObject({ done: true, ref: null });
     }
   });
@@ -92,6 +101,33 @@ describe('onboardingItems: mục (Documents/21 mục 23, đổi 24/11/2026)', ()
   it('tồn đầu kỳ xong khi đã ghi sổ phiếu đầu kỳ (kể cả phiếu rỗng), hoặc chưa có phiếu đầu kỳ mà đã có thẻ kho', () => {
     expect(item({ ...blank, opening: { openingPosted: true, pendingOpening: null, hasMoves: false } }, 'opening_stock').done).toBe(true);
     expect(item({ ...blank, opening: { openingPosted: false, pendingOpening: null, hasMoves: true } }, 'opening_stock').done).toBe(true);
+  });
+
+  it('hồ sơ công ty xong khi có địa chỉ, loại hình thuế và quy tắc thuế đang áp dụng (đổi 09/12/2026)', () => {
+    expect(item({ ...blank, profileFilled: true }, 'company_profile').done).toBe(false);
+    expect(item({ ...blank, profileFilled: true, config: { ...taxed, taxRules: false } }, 'company_profile').done).toBe(false);
+    expect(item({ ...blank, profileFilled: true, config: { ...taxed, taxRegime: false } }, 'company_profile').done).toBe(false);
+    expect(item({ ...blank, config: taxed }, 'company_profile').done).toBe(false);
+    expect(item({ ...blank, profileFilled: true, config: taxed }, 'company_profile').done).toBe(true);
+  });
+
+  it('hồ sơ công ty kèm thuế và phí sàn thuộc người duyệt được cấu hình tiền (Thành chốt 09/12/2026)', () => {
+    const keys = (can: (p: string) => boolean) => onboardingItems(blank, can).items.map((i) => i.key);
+    const admin = only('platform.company.manage', 'finance.config.manage', 'channel.shop.connect');
+    expect(keys(admin)).not.toContain('company_profile');
+    expect(keys(admin)).not.toContain('fee_config');
+    expect(keys(only('platform.company.manage', 'finance.config.approve'))).toEqual(expect.arrayContaining(['company_profile', 'fee_config']));
+    expect(keys(only('finance.config.approve'))).not.toContain('company_profile');
+  });
+
+  it('phí sàn: gian hàng đang thiết lập có cấu hình phí đang áp dụng thì xong, trỏ tới gian hàng đó', () => {
+    const f = setting({ link_skus: 'x', assign_groups: 'x', stock_sync: 'x' });
+    expect(item({ ...f, config: { ...taxed, fee: true } }, 'fee_config')).toMatchObject({ done: true, ref: { type: 'shop', id: 's' } });
+    expect(missingRequired(f)).toEqual(['fee_config', 'order_cutoff', 'opening_stock']);
+  });
+
+  it('phí sàn: chưa có gian hàng thì chưa xong, không trỏ đi đâu', () => {
+    expect(item({ ...blank, config: { ...taxed, fee: true } }, 'fee_config')).toMatchObject({ done: false, ref: null });
   });
 
   it('chỉ trả mục người xem có quyền, total đếm trên mục đã lọc; không quyền nào thì rỗng', () => {
@@ -142,8 +178,22 @@ describe('onboardingItems: next, mustWizard', () => {
     expect(onboardingItems(f, all)).toMatchObject({ next: { key: 'opening_stock', mine: true }, mustWizard: true });
   });
 
+  it('Admin (không duyệt được cấu hình tiền): bước hồ sơ, phí sàn không phải của mình, không bị đưa vào wizard', () => {
+    const admin = only('platform.company.manage', 'finance.config.manage', 'channel.shop.connect');
+    expect(onboardingItems(blank, admin)).toMatchObject({ next: { key: 'company_profile', mine: false }, mustWizard: false });
+    const f = setting({ link_skus: 'x', assign_groups: 'x', stock_sync: 'x' });
+    expect(onboardingItems(f, admin)).toMatchObject({ next: { key: 'fee_config', mine: false }, mustWizard: false });
+    expect(onboardingItems(f, all)).toMatchObject({ next: { key: 'fee_config', mine: true }, mustWizard: true });
+  });
+
+  it('hồ sơ công ty: next.mine cần cả quyền duyệt cấu hình tiền và quyền sửa hồ sơ (không kẹt ở bước không làm được)', () => {
+    expect(onboardingItems(blank, only('finance.config.approve')).next).toEqual({ key: 'company_profile', mine: false });
+    expect(onboardingItems(blank, only('platform.company.manage')).next).toEqual({ key: 'company_profile', mine: false });
+    expect(onboardingItems(blank, only('finance.config.approve', 'platform.company.manage')).next).toEqual({ key: 'company_profile', mine: true });
+  });
+
   it('mọi mục bắt buộc xong, chưa hoàn tất: next null, người có quyền hoàn tất bị giữ ở "Sẵn sàng bán", người khác không', () => {
-    expect(onboardingItems(finished, all)).toMatchObject({ next: null, mustWizard: true, done: 7, total: 7 });
+    expect(onboardingItems(finished, all)).toMatchObject({ next: null, mustWizard: true, done: 8, total: 8 });
     expect(onboardingItems(finished, only('inventory.receipt.create', 'channel.shop.connect'))).toMatchObject({
       next: null,
       mustWizard: false,
@@ -164,7 +214,7 @@ describe('onboardingItems: next, mustWizard', () => {
 
 describe('missingRequired (POST /onboarding/complete)', () => {
   it('trả các key bắt buộc chưa xong theo thứ tự bảng, không xét quyền', () => {
-    expect(missingRequired(setting({ link_skus: 'x', assign_groups: 'x' }))).toEqual(['stock_sync', 'order_cutoff', 'opening_stock']);
+    expect(missingRequired(setting({ link_skus: 'x', assign_groups: 'x' }))).toEqual(['stock_sync', 'fee_config', 'order_cutoff', 'opening_stock']);
     expect(missingRequired(blank)).toEqual(REQUIRED);
   });
 
