@@ -9,6 +9,7 @@ import {
   FeeTemplateQuery,
   FinanceConfig,
   FinanceConfigPage,
+  QuickConfigBody,
   UpdateConfigBody,
 } from './config-schemas.ts';
 import { IdParams, VersionBody } from './schemas.ts';
@@ -61,6 +62,22 @@ export function registerConfigOpenApi(registry: OpenAPIRegistry): void {
     security: bearer,
     request: { body: json(CreateConfigBody) },
     responses: { 201: { description: 'Phiên bản nháp', ...json(FinanceConfig) }, ...auth, 422: invalid },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/configs/quick',
+    summary: 'Tạo và áp dụng cấu hình từ hôm nay trong một lần gọi (thiết lập ban đầu: thuế, phí sàn)',
+    description:
+      `${MANAGE} \`kind\` ∈ \`fee\`, \`tax_regime\`, \`tax_rules\`; \`fee\` cần \`shopId\`. Một giao dịch đi đúng máy trạng thái: tạo nháp hiệu lực hôm nay → chạy thử → gửi duyệt → duyệt nếu người gọi có \`finance.config.approve\` và được tự duyệt (CEO, công ty một người); không thì dừng ở \`pending_approval\` (FE hiện "Chờ CEO duyệt"). ` +
+      'Ô đã có bản đang áp cùng nội dung: trả bản đó. Bản đang áp có hiệu lực từ hôm nay, khác nội dung: bản mới là bản sửa lỗi của nó. Ô có bản chờ duyệt cùng nội dung: trả bản đó; khác nội dung: 409 `config_pending`.',
+    security: bearer,
+    request: { body: json(QuickConfigBody) },
+    responses: {
+      201: { description: 'Phiên bản `active` hoặc `pending_approval`', ...json(FinanceConfig) },
+      ...auth,
+      409: problemResponse('`config_pending` kèm `current` (bản đang chờ duyệt của ô); `config_overlap`'),
+      422: invalid,
+    },
   });
   registry.registerPath({
     method: 'put',

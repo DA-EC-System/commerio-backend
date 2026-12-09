@@ -14,6 +14,8 @@ export const financeModule: ModuleDefinition = {
 
 // Sổ tiền (#116) chọn phiên bản cấu hình theo ngày kiện giao.
 export { getEffectiveConfig } from './service/config-versions.ts';
+// Thiết lập ban đầu (insight/onboarding, Documents/21 §11.3, mục 23): thuế, phí sàn đang áp dụng và bản chờ duyệt.
+export { activeConfigState } from './service/config-versions.ts';
 // Bộ lọc giá theo gian hàng của channel (#225) đọc phí, thuế, lãi tối thiểu đang áp dụng.
 export { type ConfigPayload, feePctOf, feeRoundingOf, fixedPctFor, vnDate } from './domain/config-version.ts';
 // Biểu phí mẫu (Documents/21 §21.6): route quản trị nền tảng ở core/platform nhận các hàm này qua `src/wiring.ts`.

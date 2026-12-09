@@ -5,6 +5,7 @@
 import { Decimal } from 'decimal.js';
 import { withCompany, withSessionLock } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
+import { moduleOfPermission } from '../../../../shared/auth/authorize.ts';
 import { logger } from '../../../../shared/logger.ts';
 import { assertTransition, canSelfApprove, getStatusHistory, publishEvent, recordTransition } from '../../../core/index.ts';
 import {
@@ -12,6 +13,7 @@ import {
   type ConfigAction,
   type ConfigKind,
   configLabel,
+  type QuickKind,
   type ConfigPayload,
   configMachine,
   type ConfigStatus,
@@ -698,4 +700,113 @@ const ACTIVATION_LOCK = 'finance.config_activation';
 /** Một lượt áp dụng trên mọi bản sao worker (việc nền ở `background.ts`): lượt khác đang chạy thì `busy`. */
 export function activateDueConfigsOnce(categoryPathsOf?: FeeCategoryPathsOf) {
   return withSessionLock(ACTIVATION_LOCK, () => activateDueConfigs(new Date(), categoryPathsOf));
+}
+
+
+/** Chuỗi JSON có khoá sắp xếp: so nội dung `payload` (jsonb trả khoá theo thứ tự khác lúc gửi). */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object')
+    return `{${Object.keys(value)
+      .sort()
+      .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(value);
+}
+
+const configPending = async (row: ConfigRow) =>
+  new AppError(409, 'config_pending', 'Đã có bản cấu hình đang chờ duyệt; CEO duyệt hoặc trả về bản đó trước', { current: await view(row) });
+
+/**
+ * `POST /finance/configs/quick` (Documents/21 §21.4; thiết lập ban đầu, bước thuế và bước Phí sàn): trong một giao dịch
+ * đi đúng các bước của máy trạng thái, không ghi thẳng `status`: tạo nháp hiệu lực hôm nay → chạy thử → gửi duyệt →
+ * duyệt nếu người gọi duyệt được (có `finance.config.approve` và được tự duyệt: CEO hoặc công ty một người); không thì
+ * dừng ở `pending_approval`. Quyết định trước khi duyệt, không bắt lỗi của bước duyệt (lỗi làm lùi cả giao dịch).
+ *
+ * Khoá ô trước mọi bước (hai lời gọi song song không tạo hai bản). Trong ô:
+ * - bản `scheduled` đã tới ngày mà việc nền chưa áp thì áp trước (cùng đường `activateDueConfigs`);
+ * - bản `pending_approval`: cùng nội dung thì trả nó (gọi lại), khác thì 409 `config_pending` kèm `current`;
+ * - bản đang áp hôm nay cùng nội dung (và cùng biểu phí mẫu): trả nó, không tạo bản mới (không tính lại giá vô ích);
+ * - bản đang áp có hiệu lực từ hôm nay, khác nội dung: bản mới là bản sửa lỗi của nó (E148, cùng ngày hiệu lực);
+ * - bản đang áp từ ngày trước: bản mới thay từ hôm nay như duyệt thường.
+ */
+export function quickConfig(
+  ctx: FinanceContext,
+  caller: Caller,
+  input: { kind: QuickKind; shopId?: string; payload: unknown; templateId?: string },
+  now = new Date(),
+) {
+  return overlapAsConflict(
+    withCompany(caller.companyId, async () => {
+      const { kind } = input;
+      const shopId = input.shopId ?? null;
+      if ((kind === 'fee') !== !!shopId) throw invalid({ shopId: kind === 'fee' ? 'Phí sàn cần gian hàng' : 'Chỉ phí sàn mới gắn gian hàng' });
+      if (input.templateId && kind !== 'fee') throw invalid({ templateId: 'Chỉ phí sàn mới dựng từ biểu phí mẫu' });
+      const payload = checkPayload(kind, input.payload);
+      const today = vnDate(now);
+      await lockCells(kind === 'fee' ? [['fee', shopId]] : [['tax_regime', null], ['tax_rules', null]]);
+
+      for (const due of await findCell(kind, shopId, ['scheduled'])) {
+        if (due.effectiveFrom! > today) continue;
+        const locked = await findConfig(due.id, 'update');
+        if (locked?.status === 'scheduled') await activate(locked, today, null, ctx.feeCategoryPathsOf);
+      }
+
+      const same = (row: ConfigRow) =>
+        canonical(row.payload) === canonical(payload) && (kind !== 'fee' || row.sourceTemplateId === (input.templateId ?? null));
+      const pending = (await findCell(kind, shopId, ['pending_approval']))[0];
+      if (pending) {
+        if (same(pending)) return detail(pending);
+        throw await configPending(pending);
+      }
+      const applied = await effectiveIn(kind, shopId, today);
+      if (applied?.status === 'active' && same(applied)) return detail(applied);
+      const correctionOf = applied?.effectiveFrom === today ? applied.id : undefined;
+
+      let row = await createConfig(ctx, caller, {
+        kind,
+        ...(shopId ? { shopId } : {}),
+        payload,
+        effectiveFrom: today,
+        ...(input.templateId ? { templateId: input.templateId } : {}),
+        ...(correctionOf ? { isCorrection: true, supersedesId: correctionOf } : {}),
+      });
+      row = await dryRunConfig(ctx, caller, row.id, row.version, now);
+      row = await actOnConfig(ctx, caller, row.id, 'submit', { version: row.version }, now);
+      const approve = 'finance.config.approve';
+      const canApprove =
+        caller.permissions.includes(approve) &&
+        caller.enabledModules.includes(moduleOfPermission(approve)) &&
+        (await canSelfApprove(caller.accountId));
+      if (canApprove) row = await actOnConfig(ctx, caller, row.id, 'approve', { version: row.version }, now);
+      return row;
+    }),
+  );
+}
+
+/**
+ * Cổng §11.3 cho insight/onboarding: có bản đang áp hôm nay của `tax_regime`, `tax_rules` (cấp công ty) và `fee` của
+ * `shopId` (cùng cách channel xét "đã cấu hình" khi đăng bán: `getEffectiveConfig` theo ngày giờ Việt Nam); `pending` là
+ * các bản `pending_approval` của các ô đó. Gọi trong `withCompany` của bên gọi.
+ */
+export async function activeConfigState(
+  opts: { shopId?: string | null } = {},
+  now = new Date(),
+): Promise<{ taxRegime: boolean; taxRules: boolean; fee: boolean; pending: { kind: QuickKind; id: string }[] }> {
+  const day = vnDate(now);
+  const shopId = opts.shopId ?? null;
+  const cells: [QuickKind, string | null][] = [
+    ['tax_regime', null],
+    ['tax_rules', null],
+    ...(shopId ? [['fee', shopId] as [QuickKind, string]] : []),
+  ];
+  const pending: { kind: QuickKind; id: string }[] = [];
+  for (const [kind, shop] of cells) for (const row of await findCell(kind, shop, ['pending_approval'])) pending.push({ kind, id: row.id });
+  return {
+    taxRegime: !!(await effectiveIn('tax_regime', null, day)),
+    taxRules: !!(await effectiveIn('tax_rules', null, day)),
+    fee: shopId ? !!(await effectiveIn('fee', shopId, day)) : false,
+    pending,
+  };
 }
