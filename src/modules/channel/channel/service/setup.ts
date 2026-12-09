@@ -571,7 +571,7 @@ async function finishSetupWith(
     }
     // Bán được ngay sau thiết lập (onboarding 09/12/2026): phải có phí đang áp dụng (cùng điều kiện chặn đăng ở `push-check`)
     // và sàn không báo rõ là chưa bán được. Kiểm sau các lỗi trạng thái, nháp để mã lỗi cũ giữ nguyên.
-    const feeActive = (await getEffectiveConfig('fee', shop.id, vnDate(new Date()))) !== null;
+    const feeActive = (await getEffectiveConfig('fee', shop.id, vnDate(new Date()))) !== undefined;
     const gate = setupGate(shop.id, feeActive, readiness);
     if (gate) throw new AppError(409, gate.code, gate.message, gate.details);
     if (toCreate.length) {
