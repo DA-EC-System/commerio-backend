@@ -23,7 +23,7 @@ export const OnboardingResponse = z.object({
       key: z.enum(ONBOARDING_KEYS),
       mine: z
         .boolean()
-        .describe('Người gọi có quyền làm mục này (tồn đầu kỳ theo trạng thái phiếu; thuế, phí sàn có bản chờ duyệt thì theo `finance.config.approve`)'),
+        .describe('Người gọi có quyền làm mục này (tồn đầu kỳ theo trạng thái phiếu; hồ sơ công ty kèm thuế, phí sàn theo `finance.config.approve`)'),
     })
     .nullable()
     .describe('Mục bắt buộc chưa xong đầu tiên của công ty, không lọc theo quyền; null khi mọi mục bắt buộc đã xong'),

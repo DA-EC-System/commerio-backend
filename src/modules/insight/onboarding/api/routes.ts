@@ -17,7 +17,7 @@ export function onboardingRouter({ member, authorize }: ModuleContext): Router {
     res.json(await getOnboarding(getAuth(res).companyId!, can, enabledModules.includes('report')));
   });
 
-  // Nút "Vào Tổng quan" của trang "Sẵn sàng bán": quyền của mục bắt buộc đầu tiên, để người bị giữ ở trang đó luôn bấm được.
+  // Nút "Vào Tổng quan" của trang "Sẵn sàng bán": `platform.company.manage` (CEO, Admin), để người bị giữ ở trang đó luôn bấm được.
   router.post('/complete', authorize(COMPLETE_PERMISSION), async (_req, res) => {
     const { companyId, accountId } = getAuth(res);
     res.json(await completeOnboarding(companyId!, accountId));

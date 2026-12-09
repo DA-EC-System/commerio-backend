@@ -111,10 +111,13 @@ describe('onboardingItems: mục (Documents/21 mục 23, đổi 24/11/2026)', ()
     expect(item({ ...blank, profileFilled: true, config: taxed }, 'company_profile').done).toBe(true);
   });
 
-  it('hồ sơ công ty cần cả quyền sửa hồ sơ và quyền soạn cấu hình tiền', () => {
+  it('hồ sơ công ty kèm thuế và phí sàn thuộc người duyệt được cấu hình tiền (Thành chốt 09/12/2026)', () => {
     const keys = (can: (p: string) => boolean) => onboardingItems(blank, can).items.map((i) => i.key);
-    expect(keys(only('platform.company.manage'))).not.toContain('company_profile');
-    expect(keys(only('platform.company.manage', 'finance.config.manage'))).toContain('company_profile');
+    const admin = only('platform.company.manage', 'finance.config.manage', 'channel.shop.connect');
+    expect(keys(admin)).not.toContain('company_profile');
+    expect(keys(admin)).not.toContain('fee_config');
+    expect(keys(only('platform.company.manage', 'finance.config.approve'))).toEqual(expect.arrayContaining(['company_profile', 'fee_config']));
+    expect(keys(only('finance.config.approve'))).not.toContain('company_profile');
   });
 
   it('phí sàn: gian hàng đang thiết lập có cấu hình phí đang áp dụng thì xong, trỏ tới gian hàng đó', () => {
@@ -175,22 +178,12 @@ describe('onboardingItems: next, mustWizard', () => {
     expect(onboardingItems(f, all)).toMatchObject({ next: { key: 'opening_stock', mine: true }, mustWizard: true });
   });
 
-  it('thuế chờ duyệt (người lưu là Admin): next.mine theo quyền duyệt cấu hình, Admin ra khỏi wizard, CEO vào duyệt', () => {
-    const f = { ...blank, profileFilled: true, config: { ...noConfig, pending: [{ kind: 'tax_regime' as const, id: 'c1' }] } };
+  it('Admin (không duyệt được cấu hình tiền): bước hồ sơ, phí sàn không phải của mình, không bị đưa vào wizard', () => {
     const admin = only('platform.company.manage', 'finance.config.manage', 'channel.shop.connect');
-    expect(onboardingItems(f, admin)).toMatchObject({ next: { key: 'company_profile', mine: false }, mustWizard: false });
-    expect(onboardingItems(f, all)).toMatchObject({ next: { key: 'company_profile', mine: true }, mustWizard: true });
-  });
-
-  it('thuế chờ duyệt mà chưa có địa chỉ: người sửa hồ sơ vẫn là người làm', () => {
-    const f = { ...blank, config: { ...noConfig, pending: [{ kind: 'tax_rules' as const, id: 'c1' }] } };
-    expect(onboardingItems(f, only('platform.company.manage', 'finance.config.manage')).next).toEqual({ key: 'company_profile', mine: true });
-  });
-
-  it('phí sàn chờ duyệt: next.mine theo quyền duyệt cấu hình', () => {
-    const f = { ...setting({ link_skus: 'x', assign_groups: 'x', stock_sync: 'x' }), config: { ...taxed, pending: [{ kind: 'fee' as const, id: 'c2' }] } };
-    expect(onboardingItems(f, only('finance.config.manage', 'channel.shop.connect')).next).toEqual({ key: 'fee_config', mine: false });
-    expect(onboardingItems(f, only('finance.config.approve')).next).toEqual({ key: 'fee_config', mine: true });
+    expect(onboardingItems(blank, admin)).toMatchObject({ next: { key: 'company_profile', mine: false }, mustWizard: false });
+    const f = setting({ link_skus: 'x', assign_groups: 'x', stock_sync: 'x' });
+    expect(onboardingItems(f, admin)).toMatchObject({ next: { key: 'fee_config', mine: false }, mustWizard: false });
+    expect(onboardingItems(f, all)).toMatchObject({ next: { key: 'fee_config', mine: true }, mustWizard: true });
   });
 
   it('mọi mục bắt buộc xong, chưa hoàn tất: next null, người có quyền hoàn tất bị giữ ở "Sẵn sàng bán", người khác không', () => {

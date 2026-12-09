@@ -162,7 +162,7 @@ describe('GET /onboarding', () => {
     }
   });
 
-  it('phí sàn: gian hàng đang thiết lập có cấu hình phí đang áp dụng thì xong; Admin lưu thì chờ CEO duyệt, next chuyển cho CEO', async () => {
+  it('phí sàn: CEO lưu ở bước Phí sàn thì áp dụng ngay, bước xong; Admin không thấy bước, không bị đưa vào wizard', async () => {
     const { companyId, ceo } = await newCompany();
     await fillProfile(ceo.token);
     await setTax(ceo.token);
@@ -177,37 +177,19 @@ describe('GET /onboarding', () => {
       confirmed: { link_skus: at, assign_groups: at, stock_sync: at },
     };
     await testPool().query('update channel.shops set setup_draft = $2, setup_draft_version = 1 where id = $1', [shopId, draft]);
-    expect((await get(ceo.token)).body).toMatchObject({ next: { key: 'fee_config', mine: true } });
-
-    const admin = await addMember(companyId, 'admin');
-    const pending = await setFee(admin.token, shopId);
-    expect([pending.status, pending.body.status]).toEqual([201, 'pending_approval']);
-    expect(itemOf((await get(admin.token)).body, 'fee_config')).toMatchObject({ done: false, ref: { type: 'shop', id: shopId } });
-    expect((await get(admin.token)).body).toMatchObject({ next: { key: 'fee_config', mine: false }, mustWizard: false });
     expect((await get(ceo.token)).body).toMatchObject({ next: { key: 'fee_config', mine: true }, mustWizard: true });
 
-    const approved = await request(testApp())
-      .post(`/api/v1/finance/configs/${pending.body.id}/approve`)
-      .set('Authorization', `Bearer ${ceo.token}`)
-      .send({ version: pending.body.version });
-    expect(approved.body.status).toBe('active');
+    const admin = await addMember(companyId, 'admin');
+    const byAdmin = (await get(admin.token)).body;
+    expect(itemOf(byAdmin, 'fee_config')).toBeUndefined();
+    expect(itemOf(byAdmin, 'company_profile')).toBeUndefined();
+    expect(byAdmin).toMatchObject({ next: { key: 'fee_config', mine: false }, mustWizard: false });
+
+    const saved = await setFee(ceo.token, shopId);
+    expect([saved.status, saved.body.status]).toEqual([201, 'active']);
     const done = (await get(ceo.token)).body;
     expect(itemOf(done, 'fee_config')).toMatchObject({ done: true, ref: { type: 'shop', id: shopId } });
     expect(done.next).toMatchObject({ key: 'order_cutoff' });
-  });
-
-  it('thuế do Admin lưu: hồ sơ công ty chưa xong, next.mine chuyển cho người duyệt cấu hình', async () => {
-    const { companyId, ceo } = await newCompany();
-    await fillProfile(ceo.token);
-    const admin = await addMember(companyId, 'admin');
-    const res = await request(testApp())
-      .post('/api/v1/finance/configs/quick')
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({ kind: 'tax_regime', payload: { regime: 'company' } });
-    expect(res.body.status).toBe('pending_approval');
-    expect(itemOf((await get(admin.token)).body, 'company_profile')).toMatchObject({ done: false });
-    expect((await get(admin.token)).body).toMatchObject({ next: { key: 'company_profile', mine: false } });
-    expect((await get(ceo.token)).body).toMatchObject({ next: { key: 'company_profile', mine: true } });
   });
 
   it('tồn đầu kỳ: phiếu đầu kỳ nháp thì chưa xong, trỏ tới phiếu; ghi sổ thì xong', async () => {

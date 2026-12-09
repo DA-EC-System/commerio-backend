@@ -19,13 +19,15 @@ export const ONBOARDING_KEYS = [
 export type OnboardingKey = (typeof ONBOARDING_KEYS)[number];
 
 /** Quyền để thấy từng mục (bảng mục 23): người xem phải có đủ mọi quyền của mục. */
+// Thuế (trong `company_profile`) và `fee_config` thuộc người duyệt được cấu hình tiền (Thành chốt 09/12/2026): bước
+// thiết lập không có trạng thái chờ duyệt, lệnh tạo nhanh của người này áp dụng ngay.
 export const ONBOARDING_PERMISSION: Readonly<Record<OnboardingKey, string>> = {
-  company_profile: 'platform.company.manage',
+  company_profile: 'finance.config.approve',
   connect_shop: 'channel.shop.connect',
   link_skus: 'channel.shop.connect',
   assign_groups: 'channel.shop.connect',
   stock_sync: 'channel.shop.connect',
-  fee_config: 'finance.config.manage',
+  fee_config: 'finance.config.approve',
   order_cutoff: 'channel.shop.connect',
   opening_stock: 'inventory.receipt.create',
   first_product: 'catalog.product.manage',
@@ -33,16 +35,14 @@ export const ONBOARDING_PERMISSION: Readonly<Record<OnboardingKey, string>> = {
   enable_report: 'platform.module.manage',
 };
 
-/** Quyền thêm để thấy mục: phần thuế của hồ sơ công ty là cấu hình tiền (đổi 09/12/2026). */
-const EXTRA_PERMISSION: Partial<Record<OnboardingKey, string>> = { company_profile: 'finance.config.manage' };
+/** Quyền thêm để thấy mục: phần địa chỉ của hồ sơ công ty. */
+const EXTRA_PERMISSION: Partial<Record<OnboardingKey, string>> = { company_profile: 'platform.company.manage' };
 
-/** Quyền gọi `POST /onboarding/complete`: quyền của mục bắt buộc đầu tiên. */
-export const COMPLETE_PERMISSION = ONBOARDING_PERMISSION.company_profile;
+/** Quyền gọi `POST /onboarding/complete` (nút "Vào Tổng quan"; giữ như trước 09/12/2026). */
+export const COMPLETE_PERMISSION = 'platform.company.manage';
 
 /** Quyền duyệt phiếu kho: người làm bước tồn đầu kỳ khi phiếu đang chờ duyệt. */
 const APPROVE_PERMISSION = 'inventory.document.approve';
-/** Quyền duyệt cấu hình tiền: người làm bước thuế, phí sàn khi bản cấu hình đang chờ duyệt. */
-const CONFIG_APPROVE_PERMISSION = 'finance.config.approve';
 
 const OPTIONAL: ReadonlySet<OnboardingKey> = new Set(['first_product', 'invite_staff', 'enable_report']);
 /** Mục bắt buộc theo thứ tự; bảng phạm vi mã chặn đăng bán của channel kiểm mã cấp công ty, gian hàng có mục phủ. */
@@ -63,7 +63,7 @@ export interface ConfigFacts {
   taxRules: boolean;
   /** Gian hàng đang thiết lập có cấu hình phí đang áp dụng; không có gian hàng đang thiết lập thì false */
   fee: boolean;
-  /** Bản `pending_approval` của ô `tax_regime`, `tax_rules` và ô phí của gian hàng đang thiết lập */
+  /** Bản `pending_approval` của ô `tax_regime`, `tax_rules` và ô phí của gian hàng đang thiết lập (wizard không dùng) */
   pending: readonly { kind: 'tax_regime' | 'tax_rules' | 'fee'; id: string }[];
 }
 
@@ -155,11 +155,6 @@ export function missingRequired(f: OnboardingFacts): OnboardingKey[] {
 /** Quyền của người làm mục `key` lúc này; tồn đầu kỳ theo trạng thái phiếu (chờ duyệt thì người duyệt làm). */
 function workerPermission(key: OnboardingKey, f: OnboardingFacts): string {
   if (key === 'opening_stock' && f.opening.pendingOpening?.status === 'pending') return APPROVE_PERMISSION;
-  // Bản cấu hình đang chờ duyệt (người lưu không tự duyệt được): người làm tiếp là người duyệt (CEO).
-  const pendingKinds = new Set(f.config.pending.map((p) => p.kind));
-  if (key === 'company_profile' && f.profileFilled && (pendingKinds.has('tax_regime') || pendingKinds.has('tax_rules')))
-    return CONFIG_APPROVE_PERMISSION;
-  if (key === 'fee_config' && pendingKinds.has('fee')) return CONFIG_APPROVE_PERMISSION;
   return ONBOARDING_PERMISSION[key];
 }
 
