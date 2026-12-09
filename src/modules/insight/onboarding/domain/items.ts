@@ -169,7 +169,9 @@ export function onboardingItems(facts: OnboardingFacts, can: (permission: string
   const required = items.filter((i) => !i.optional);
   const total = required.length;
   const nextKey = missingRequired(facts)[0];
-  const next = nextKey ? { key: nextKey, mine: can(workerPermission(nextKey, facts)) } : null;
+  // `mine` cần đủ quyền của người làm, kể cả quyền thêm (hồ sơ công ty: sửa địa chỉ và duyệt cấu hình thuế).
+  const extra = nextKey && EXTRA_PERMISSION[nextKey];
+  const next = nextKey ? { key: nextKey, mine: can(workerPermission(nextKey, facts)) && (!extra || can(extra)) } : null;
   const mustWizard = facts.completedAt === null && total > 0 && (next ? next.mine : can(COMPLETE_PERMISSION));
   return { items, done: required.filter((i) => i.done).length, total, completedAt: facts.completedAt, next, mustWizard };
 }

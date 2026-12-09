@@ -7,6 +7,7 @@ import { withCompany } from '#src/shared/db/client.ts';
 import { addMember, createCompany, createCustomRole } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
+import { insertShop } from './shop-helpers.ts';
 
 // Phiên bản cấu hình tiền (#118, Documents/21 §21.4). Giờ cố định 10:00 ngày TODAY giờ Việt Nam: chỉ giả `Date`.
 const TODAY = '2026-11-02';
@@ -58,8 +59,8 @@ async function setup() {
 
 describe('soạn, chạy thử, gửi duyệt, duyệt (§21.4)', () => {
   it('Admin soạn và gửi duyệt, CEO duyệt → chờ hiệu lực; lịch sử ghi đủ các bước', async () => {
-    const { ceo, admin } = await setup();
-    const shopId = randomUUID();
+    const { companyId, ceo, admin } = await setup();
+    const shopId = await insertShop(companyId);
     const draft = await admin.post('/configs', { kind: 'fee', shopId, payload: fee(), effectiveFrom: addDays(TODAY, 8) });
     expect(draft.status).toBe(201);
     expect(draft.body).toMatchObject({ status: 'draft', kind: 'fee', shopId, dryRun: null, version: 1 });
@@ -124,7 +125,7 @@ describe('soạn, chạy thử, gửi duyệt, duyệt (§21.4)', () => {
 describe('dòng thời gian của một gian hàng', () => {
   it('duyệt bản đã tới ngày thì áp dụng ngay; bản sau tới ngày thì bản trước hết hiệu lực và phát sự kiện', async () => {
     const { companyId, ceo, admin } = await setup();
-    const shopId = randomUUID();
+    const shopId = await insertShop(companyId);
     const a = await approved(admin, ceo, { kind: 'fee', shopId, payload: fee(), effectiveFrom: TODAY });
     expect(a.status).toBe('active');
     expect(a.statusHistory.map((h: { to: string }) => h.to)).toEqual(['draft', 'pending_approval', 'scheduled', 'active']);
@@ -151,8 +152,8 @@ describe('dòng thời gian của một gian hàng', () => {
   });
 
   it('trùng ngày hiệu lực cùng gian hàng thì 409 config_overlap; huỷ bản đã duyệt thì bản trước chạy tiếp', async () => {
-    const { ceo, admin } = await setup();
-    const shopId = randomUUID();
+    const { companyId, ceo, admin } = await setup();
+    const shopId = await insertShop(companyId);
     const a = await approved(admin, ceo, { kind: 'fee', shopId, payload: fee(), effectiveFrom: TODAY });
     const later = addDays(TODAY, 10);
     const b = await approved(admin, ceo, { kind: 'fee', shopId, payload: fee({ fixedPct: 6 }), effectiveFrom: later });

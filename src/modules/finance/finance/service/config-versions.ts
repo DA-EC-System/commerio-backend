@@ -56,7 +56,7 @@ import {
 } from '../repository/config-versions.ts';
 import { insertEntries, packageLinesOf } from '../repository/ledger.ts';
 import { type FeeTemplateRow, findFeeTemplate } from '../repository/fee-templates.ts';
-import type { FinanceContext } from './settlement-views.ts';
+import type { FinanceContext, ShopInfo } from './settlement-views.ts';
 import { isUuid, notFound, type Page, paginate, userRef } from './views.ts';
 
 const ENTITY = 'config_versions';
@@ -105,11 +105,21 @@ async function templateRef(row: ConfigRow, templates: Map<string, Promise<FeeTem
   };
 }
 
+/**
+ * Gian hàng của phí sàn phải là gian hàng của công ty (`ctx.shopsOf` của channel chạy trong `withCompany`, RLS); không
+ * có thì 422 `errors.shopId`. Thiếu cổng channel (module tách riêng) thì không kiểm.
+ */
+async function checkShop(ctx: FinanceContext, shopId: string): Promise<ShopInfo | undefined> {
+  if (!ctx.shopsOf) return undefined;
+  const shop = (await ctx.shopsOf([shopId])).get(shopId);
+  if (!shop) throw invalid({ shopId: 'Không tìm thấy gian hàng' });
+  return shop;
+}
+
 /** Biểu phí mẫu chọn khi soạn phải có và cùng sàn với gian hàng (§21.6); sai thì 422 `errors.templateId`. */
-async function checkTemplate(ctx: FinanceContext, templateId: string, shopId: string): Promise<FeeTemplateRow> {
+async function checkTemplate(templateId: string, shop: ShopInfo | undefined): Promise<FeeTemplateRow> {
   const template = isUuid(templateId) ? await findFeeTemplate(templateId) : undefined;
   if (!template) throw invalid({ templateId: 'Không tìm thấy biểu phí mẫu' });
-  const shop = ctx.shopsOf ? (await ctx.shopsOf([shopId])).get(shopId) : undefined;
   if (shop && shop.platform !== template.platform) throw invalid({ templateId: 'Biểu phí mẫu của sàn khác gian hàng' });
   return template;
 }
@@ -192,8 +202,9 @@ export function createConfig(ctx: FinanceContext, caller: Caller, input: ConfigI
     if (input.templateId && input.kind !== 'fee') errors.templateId = 'Chỉ phí sàn mới dựng từ biểu phí mẫu';
     if (Object.keys(errors).length) throw invalid(errors);
     const payload = checkPayload(input.kind, input.payload);
+    const shop = input.shopId ? await checkShop(ctx, input.shopId) : undefined;
     await checkCategoryRates(ctx, input.shopId ?? null, payload);
-    const template = input.templateId ? await checkTemplate(ctx, input.templateId, input.shopId!) : undefined;
+    const template = input.templateId ? await checkTemplate(input.templateId, shop) : undefined;
     if (input.supersedesId) {
       const target = isUuid(input.supersedesId) ? await findConfig(input.supersedesId) : undefined;
       if (!target || target.kind !== input.kind || target.shopId !== (input.shopId ?? null))
@@ -744,6 +755,7 @@ export function quickConfig(
       if ((kind === 'fee') !== !!shopId) throw invalid({ shopId: kind === 'fee' ? 'Phí sàn cần gian hàng' : 'Chỉ phí sàn mới gắn gian hàng' });
       if (input.templateId && kind !== 'fee') throw invalid({ templateId: 'Chỉ phí sàn mới dựng từ biểu phí mẫu' });
       const payload = checkPayload(kind, input.payload);
+      if (shopId) await checkShop(ctx, shopId);
       const today = vnDate(now);
       await lockCells(kind === 'fee' ? [['fee', shopId]] : [['tax_regime', null], ['tax_rules', null]]);
 

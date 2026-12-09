@@ -6,6 +6,7 @@ import { withCompany } from '#src/shared/db/client.ts';
 import { addMember, createCompany, createCustomRole } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
+import { insertShop } from './shop-helpers.ts';
 
 // `POST /finance/configs/quick` (Documents/21 §21.4, thiết lập ban đầu 09/12/2026). Giờ cố định 10:00 giờ Việt Nam.
 const TODAY = '2026-12-09';
@@ -58,8 +59,8 @@ describe('POST /configs/quick', () => {
   });
 
   it('phí sàn theo gian hàng, ghi biểu phí mẫu; kind fee thiếu gian hàng hay kind khác gắn gian hàng thì 422 theo ô', async () => {
-    const { ceo } = await setup();
-    const shopId = randomUUID();
+    const { companyId, ceo } = await setup();
+    const shopId = await insertShop(companyId);
     const ok = await ceo.quick({ kind: 'fee', shopId, payload: fee() });
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     expect(ok.body).toMatchObject({ kind: 'fee', shopId, status: 'active' });
@@ -67,6 +68,28 @@ describe('POST /configs/quick', () => {
     expect([noShop.status, noShop.body.errors?.shopId]).toEqual([422, expect.any(String)]);
     const withShop = await ceo.quick({ kind: 'tax_regime', shopId, payload: { regime: 'company' } });
     expect([withShop.status, withShop.body.errors?.shopId]).toEqual([422, expect.any(String)]);
+  });
+
+  it('gian hàng không có hoặc của công ty khác: 422 errors.shopId, không tạo gì', async () => {
+    const { companyId, ceo } = await setup();
+    const other = await createCompany();
+    for (const shopId of [randomUUID(), await insertShop(other.companyId)]) {
+      const res = await ceo.quick({ kind: 'fee', shopId, payload: fee() });
+      expect([res.status, res.body.errors?.shopId]).toEqual([422, expect.any(String)]);
+    }
+    expect(await versionsOf(companyId, 'fee')).toEqual([]);
+  });
+
+  it('biểu phí mẫu của sàn khác gian hàng: 422 errors.templateId', async () => {
+    const { companyId, ceo } = await setup();
+    const shopId = await insertShop(companyId, 'lazada');
+    const templates = await ceo.get('/fee-templates?platform=tiktok');
+    const tiktok = templates.body.items[0];
+    expect(tiktok).toBeDefined();
+    const res = await ceo.quick({ kind: 'fee', shopId, payload: fee(), templateId: tiktok.id });
+    expect([res.status, res.body.errors?.templateId]).toEqual([422, expect.any(String)]);
+    const ok = await ceo.quick({ kind: 'fee', shopId: await insertShop(companyId, 'tiktok'), payload: fee(), templateId: tiktok.id });
+    expect([ok.status, ok.body.sourceTemplate?.id]).toEqual([201, tiktok.id]);
   });
 
   it('kind ngoài fee, tax_regime, tax_rules: 422', async () => {
@@ -105,9 +128,18 @@ describe('POST /configs/quick', () => {
     expect([res.status, res.body.status]).toEqual([201, 'pending_approval']);
   });
 
+  it('công ty chỉ còn một người hoạt động có quyền soạn và duyệt (không phải CEO): tự duyệt, áp dụng ngay', async () => {
+    const { companyId } = await setup();
+    const both = await createCustomRole(companyId, ['finance.config.manage', 'finance.config.approve']);
+    const member = await addMember(companyId, both);
+    await testPool().query("update core.memberships set status = 'suspended' where company_id = $1 and id <> $2", [companyId, member.membershipId]);
+    const res = await as(member.token).quick({ kind: 'tax_regime', payload: { regime: 'individual' } });
+    expect([res.status, res.body.status, res.body.selfApproved]).toEqual([201, 'active', true]);
+  });
+
   it('gọi lại cùng nội dung khi đã áp dụng: trả bản đang áp, không tạo bản mới', async () => {
     const { companyId, ceo } = await setup();
-    const shopId = randomUUID();
+    const shopId = await insertShop(companyId);
     const first = await ceo.quick({ kind: 'fee', shopId, payload: fee() });
     const again = await ceo.quick({ kind: 'fee', shopId, payload: fee() });
     expect([again.status, again.body.id, again.body.status]).toEqual([201, first.body.id, 'active']);
@@ -128,8 +160,8 @@ describe('POST /configs/quick', () => {
   });
 
   it('bản đang áp từ ngày trước: bản mới thay từ hôm nay, bản cũ kết thúc hôm qua', async () => {
-    const { ceo } = await setup();
-    const shopId = randomUUID();
+    const { companyId, ceo } = await setup();
+    const shopId = await insertShop(companyId);
     const old = await ceo.quick({ kind: 'fee', shopId, payload: fee() });
     await testPool().query("update finance.config_versions set effective_from = '2026-12-01' where id = $1", [old.body.id]);
     const res = await ceo.quick({ kind: 'fee', shopId, payload: fee({ fixedPct: 16 }) });
@@ -141,7 +173,7 @@ describe('POST /configs/quick', () => {
 
   it('hai lời gọi song song cùng nội dung: chỉ một phiên bản', async () => {
     const { companyId, ceo } = await setup();
-    const shopId = randomUUID();
+    const shopId = await insertShop(companyId);
     const [a, b] = await Promise.all([ceo.quick({ kind: 'fee', shopId, payload: fee() }), ceo.quick({ kind: 'fee', shopId, payload: fee() })]);
     expect([a.status, b.status]).toEqual([201, 201]);
     expect(a.body.id).toBe(b.body.id);
@@ -158,7 +190,7 @@ describe('POST /configs/quick', () => {
 describe('activeConfigState (cổng §11.3 cho onboarding)', () => {
   it('trả thuế, phí đang áp dụng hôm nay và các bản chờ duyệt của ô', async () => {
     const { companyId, ceo, admin } = await setup();
-    const shopId = randomUUID();
+    const shopId = await insertShop(companyId);
     const empty = await withCompany(companyId, () => activeConfigState({ shopId }));
     expect(empty).toEqual({ taxRegime: false, taxRules: false, fee: false, pending: [] });
 

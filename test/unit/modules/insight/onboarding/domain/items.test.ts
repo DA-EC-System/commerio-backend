@@ -186,6 +186,12 @@ describe('onboardingItems: next, mustWizard', () => {
     expect(onboardingItems(f, all)).toMatchObject({ next: { key: 'fee_config', mine: true }, mustWizard: true });
   });
 
+  it('hồ sơ công ty: next.mine cần cả quyền duyệt cấu hình tiền và quyền sửa hồ sơ (không kẹt ở bước không làm được)', () => {
+    expect(onboardingItems(blank, only('finance.config.approve')).next).toEqual({ key: 'company_profile', mine: false });
+    expect(onboardingItems(blank, only('platform.company.manage')).next).toEqual({ key: 'company_profile', mine: false });
+    expect(onboardingItems(blank, only('finance.config.approve', 'platform.company.manage')).next).toEqual({ key: 'company_profile', mine: true });
+  });
+
   it('mọi mục bắt buộc xong, chưa hoàn tất: next null, người có quyền hoàn tất bị giữ ở "Sẵn sàng bán", người khác không', () => {
     expect(onboardingItems(finished, all)).toMatchObject({ next: null, mustWizard: true, done: 8, total: 8 });
     expect(onboardingItems(finished, only('inventory.receipt.create', 'channel.shop.connect'))).toMatchObject({
