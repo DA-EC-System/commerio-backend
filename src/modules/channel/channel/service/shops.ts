@@ -18,7 +18,8 @@ import { requireCompanyId, withCompany } from '../../../../shared/db/client.ts';
 import { pgError } from '../../../../shared/db/pg-error.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { isUuid } from '../../../../shared/uuid.ts';
-import { walletDiffOf } from '../../../finance/index.ts';
+import { getEffectiveConfig, vnDate, walletDiffOf } from '../../../finance/index.ts';
+import { type SellingReadiness, sellingReadinessOf } from '../domain/selling-readiness.ts';
 import { countOpenOrders, oldestOpenOrders, orderCountsByShop } from '../../../order/index.ts';
 import { logger } from '../../../../shared/logger.ts';
 import {
@@ -130,8 +131,10 @@ export interface Shop {
   orders7d: number;
   /** Lần đổi `status` gần nhất (lịch sử trạng thái), chưa đổi lần nào thì bằng `createdAt` (§18.7.1). */
   statusChangedAt: Date;
-  /** Phiên bản cấu hình phí đang áp: `null` tới commerio-backend#230 (§18.7.1). */
-  feeConfigVersion: number | null;
+  /** Id cấu hình phí đang áp dụng hôm nay cho gian hàng (`finance.config_versions`); chưa có thì null (onboarding 09/12/2026). */
+  feeConfigId: string | null;
+  /** Lần kiểm gần nhất gian hàng đã bán được trên sàn chưa; null là chưa kiểm (onboarding 09/12/2026). */
+  sellingReadiness: SellingReadiness | null;
   walletMismatch: boolean;
   walletDiff: string | null;
   version: number;
@@ -193,6 +196,8 @@ interface ShopExtras {
   links: Awaited<ReturnType<typeof remoteLinkCounts>>;
   /** Số listing có lượt đổi category lỗi hay lệch (#467). */
   categoryIssues: Map<string, number>;
+  /** Cấu hình phí đang áp dụng hôm nay theo gian hàng, đọc qua cổng của `finance`. */
+  feeConfigs: Map<string, string>;
 }
 
 const ORDERS_WINDOW_MS = 7 * 24 * 3600_000;
@@ -204,7 +209,8 @@ const settingUp = (r: ShopRow) => r.openingStockMode !== null && r.status !== 'd
 async function shopExtras(rows: readonly ShopRow[]): Promise<ShopExtras> {
   const ids = rows.map((r) => r.id);
   const docs = rows.flatMap((r) => (r.openingStocktakeId ? [r.openingStocktakeId] : []));
-  const [listings, held, stocktakeStatus, dead, orders, statusChanged, walletDiff, links, categoryIssues] = await Promise.all([
+  const today = vnDate(new Date());
+  const [listings, held, stocktakeStatus, dead, orders, statusChanged, walletDiff, links, categoryIssues, fees] = await Promise.all([
     countListingsOnPlatform(ids),
     countHeld(ids),
     docs.length ? stocktakePort().openingStocktakeStatusOf(docs) : new Map<string, OpeningStocktakeStatus>(),
@@ -214,8 +220,11 @@ async function shopExtras(rows: readonly ShopRow[]): Promise<ShopExtras> {
     walletDiffOf(ids),
     remoteLinkCounts(ids),
     countCategoryChangeIssues(ids),
+    // Mỗi gian hàng một câu: công ty có ít gian hàng, không thêm cổng lô cho finance.
+    Promise.all(ids.map(async (id) => [id, (await getEffectiveConfig('fee', id, today))?.id ?? null] as const)),
   ]);
-  return { listings, held, stocktakeStatus, dead, orders, statusChanged, walletDiff, links, categoryIssues };
+  const feeConfigs = new Map(fees.flatMap(([id, configId]) => (configId ? [[id, configId] as const] : [])));
+  return { listings, held, stocktakeStatus, dead, orders, statusChanged, walletDiff, links, categoryIssues, feeConfigs };
 }
 
 function toShop(row: ShopRow, extras: ShopExtras): Shop {
@@ -270,7 +279,8 @@ function toShop(row: ShopRow, extras: ShopExtras): Shop {
     pendingOrderCount: extras.orders.get(row.id)?.open ?? 0,
     orders7d: extras.orders.get(row.id)?.placed ?? 0,
     statusChangedAt: extras.statusChanged.get(row.id) ?? row.createdAt,
-    feeConfigVersion: null,
+    feeConfigId: extras.feeConfigs.get(row.id) ?? null,
+    sellingReadiness: sellingReadinessOf(row.sellingReadiness),
     walletMismatch: walletDiff !== null && Number(walletDiff) !== 0,
     walletDiff,
     version: row.version,

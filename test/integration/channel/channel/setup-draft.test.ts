@@ -10,7 +10,7 @@ import { type ListingVariant, setProductPort } from '#src/modules/channel/channe
 import { addMember, createCompany } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter, syncRemoteSkus } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig, syncRemoteSkus } from './helpers.ts';
 
 const variant = (sku: string, name: string, archived = false): ListingVariant => ({
   id: randomUUID(),
@@ -92,6 +92,7 @@ async function connectingShop() {
   const auth = (r: request.Test, token = c.ceo.token) => r.set('Authorization', `Bearer ${token}`);
   const res = await auth(request(testApp()).post('/api/v1/channel/shops/lazada/token')).send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   const shopId = res.body.shop.id as string;
+  await seedFeeConfig(c.companyId, shopId);
   const base = `/api/v1/channel/shops/${shopId}`;
   const api = {
     c,

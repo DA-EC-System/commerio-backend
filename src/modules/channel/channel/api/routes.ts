@@ -19,6 +19,7 @@ import { pushZeroStock, restoreAfterZeroStock, requestListingSync } from '../ser
 import { getLatestSyncRun, getSyncRun } from '../service/sync-runs.ts';
 import * as listings from '../service/listings.ts';
 import { productReadiness } from '../service/readiness.ts';
+import { refreshSellingReadiness } from '../service/selling-readiness.ts';
 import * as mapping from '../service/mapping.ts';
 import { createVariantFromRemote, matchBulk } from '../service/remote-link.ts';
 import { matchPreview } from '../service/match-preview.ts';
@@ -163,6 +164,14 @@ export function channelRouter(ctx: ModuleContext): Router {
   router.get('/shops/:id', view, validate({ params: ShopParams }), async (_req, res) => {
     const { id } = validated<typeof ShopParams>(res, 'params');
     res.json(await withCompany(actor(res).companyId, () => shops.getShop(id)));
+  });
+
+  // Kiểm lại gian hàng đã bán được trên sàn chưa (onboarding 09/12/2026): hỏi sàn ngoài giao dịch, lưu, trả gian hàng.
+  router.post('/shops/:id/readiness/recheck', connect, validate({ params: ShopParams }), async (_req, res) => {
+    const { id } = validated<typeof ShopParams>(res, 'params');
+    const { companyId } = actor(res);
+    await refreshSellingReadiness(companyId, id);
+    res.json(await withCompany(companyId, () => shops.getShop(id)));
   });
 
   router.patch('/shops/:id', connect, validate({ params: ShopParams, body: UpdateShopBody }), async (_req, res) => {

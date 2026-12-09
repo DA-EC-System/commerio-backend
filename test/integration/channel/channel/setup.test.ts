@@ -11,7 +11,7 @@ import { type ListingVariant, setProductPort } from '#src/modules/channel/channe
 import { createCompany } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter, setupCandidatesAs } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig, setupCandidatesAs } from './helpers.ts';
 
 const variant = (sku: string): ListingVariant => ({
   id: randomUUID(),
@@ -85,6 +85,7 @@ beforeAll(async () => {
     accessToken: `tok-${randomUUID().slice(0, 12)}`,
   });
   shopId = res.body.shop.id;
+  await seedFeeConfig(company.companyId, shopId);
 });
 
 describe('thiết lập lần đầu', () => {
@@ -216,6 +217,7 @@ describe('returnWindowDays ở thiết lập', () => {
   async function newShop(platform = 'lazada'): Promise<string> {
     const res = await coAuth(app().post(`/api/v1/channel/shops/${platform}/token`)).send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
     expect(res.status).toBe(201);
+    await seedFeeConfig(co.companyId, res.body.shop.id);
     return res.body.shop.id;
   }
   const finish = (id: string, extra: object) =>

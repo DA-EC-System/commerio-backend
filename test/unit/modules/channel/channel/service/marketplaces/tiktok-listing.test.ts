@@ -5,7 +5,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MarketplaceError, type PriceQuantity } from '#src/modules/channel/channel/service/marketplaces/common.ts';
 import { createTiktokClient, packTiktokToken } from '#src/modules/channel/channel/service/marketplaces/tiktok-client.ts';
-import { isPrivateAddress, tiktokListingMethods } from '#src/modules/channel/channel/service/marketplaces/tiktok-listing.ts';
+import {
+  isPrivateAddress,
+  TIKTOK_SELLER_CENTER_URL,
+  tiktokListingMethods,
+  tiktokReadinessChecks,
+} from '#src/modules/channel/channel/service/marketplaces/tiktok-listing.ts';
 import { createTiktokAdapter, tiktokAuditReason } from '#src/modules/channel/channel/service/marketplaces/tiktok.ts';
 
 const config = { appKey: 'appk', appSecret: 'apps', serviceId: undefined, apiUrl: 'https://open.test', authUrl: 'https://auth.test' };
@@ -1011,5 +1016,65 @@ describe('changeCategory: đổi category giữ trạng thái bán (#467)', () =
     const san = fakeSan(routes('ACTIVATE', ok({})));
     await san.methods().changeCategory!(TOKEN, 'P9', input);
     expect(san.calls.some((c) => c.path === '/product/202309/products/deactivate')).toBe(false);
+  });
+});
+
+// Onboarding bán được (09/12/2026): kiểm gian hàng TikTok bằng cùng hai lời gọi của bước kiểm trước khi tạo (#305).
+describe('checkSellingReadiness', () => {
+  it('đạt hết: hai mục ok, không link sửa', async () => {
+    const san = fakeSan({ ...PRECHECK_OK, 'GET /logistics/202309/warehouses': ok(WAREHOUSES) });
+    const checks = await san.methods().checkSellingReadiness!(TOKEN);
+    expect(checks).toEqual([
+      expect.objectContaining({ code: 'shop_not_eligible', ok: true, fixUrl: null }),
+      expect.objectContaining({ code: 'no_warehouse', ok: true, fixUrl: null }),
+    ]);
+  });
+
+  it('prerequisites có mục hỏng: câu nêu lý do sàn trả, chỉ Seller Center', async () => {
+    const san = fakeSan({
+      'GET /product/202312/prerequisites': ok({
+        check_results: [
+          { check_item: 'SHOP_STATUS', is_failed: false, fail_reasons: [] },
+          { check_item: 'BANK_ACCOUNT', is_failed: true, fail_reasons: ['Chưa liên kết tài khoản ngân hàng'] },
+          { check_item: 'TAX_INFO', is_failed: true },
+        ],
+      }),
+      'GET /logistics/202309/warehouses': ok(WAREHOUSES),
+    });
+    const [eligible] = await san.methods().checkSellingReadiness!(TOKEN);
+    expect(eligible).toMatchObject({ code: 'shop_not_eligible', ok: false, fixUrl: TIKTOK_SELLER_CENTER_URL });
+    expect(eligible!.message).toContain('Chưa liên kết tài khoản ngân hàng; TAX_INFO');
+    expect(eligible!.message).toContain('Seller Center');
+  });
+
+  it('không có kho bán (chỉ kho trả hàng): no_warehouse hỏng', async () => {
+    const san = fakeSan({
+      ...PRECHECK_OK,
+      'GET /logistics/202309/warehouses': ok({ warehouses: [{ id: 'RET', type: 'RETURN_WAREHOUSE', is_default: true }] }),
+    });
+    const checks = await san.methods().checkSellingReadiness!(TOKEN);
+    expect(checks[1]).toMatchObject({ code: 'no_warehouse', ok: false, fixUrl: TIKTOK_SELLER_CENTER_URL });
+  });
+
+  it('sàn lỗi tạm thì ném, không đoán là hỏng', async () => {
+    const san = fakeSan({ 'GET /product/202312/prerequisites': json({}, 503), 'GET /logistics/202309/warehouses': ok(WAREHOUSES) });
+    await expect(san.methods().checkSellingReadiness!(TOKEN)).rejects.toBeInstanceOf(MarketplaceError);
+  });
+
+  it('đọc kho thẳng từ sàn, không dùng bộ nhớ của kho mặc định', async () => {
+    const san = fakeSan({ ...PRECHECK_OK, 'GET /logistics/202309/warehouses': ok(WAREHOUSES) });
+    const m = san.methods();
+    await m.checkSellingReadiness!(TOKEN);
+    await m.checkSellingReadiness!(TOKEN);
+    expect(san.calls.filter((c) => c.path === '/logistics/202309/warehouses')).toHaveLength(2);
+  });
+});
+
+describe('tiktokReadinessChecks', () => {
+  it('luôn đủ hai mục theo thứ tự cố định', () => {
+    expect(tiktokReadinessChecks([], false).map((c) => [c.code, c.ok])).toEqual([
+      ['shop_not_eligible', true],
+      ['no_warehouse', false],
+    ]);
   });
 });

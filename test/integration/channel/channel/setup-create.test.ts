@@ -14,7 +14,7 @@ import { addMember, createCompany, createCustomRole } from '../../helpers/compan
 import { createVariant } from '../../helpers/catalog.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const sku = (id: string, productId: string, sellerSku: string, title: string, extra: Partial<RemoteSku> = {}): RemoteSku => ({
   externalProductId: productId,
@@ -62,6 +62,7 @@ async function connectingShop(c: Company, token = c.ceo.token, withActive = true
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   expect(res.status).toBe(201);
   const shopId = res.body.shop.id as string;
+  await seedFeeConfig(c.companyId, shopId);
   await syncRemoteSkus(c.companyId, shopId);
   const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
   return {
@@ -216,13 +217,8 @@ describe('POST /setup với dòng create (AC-2, AC-3, AC-7, AC-10, AC-11)', () =
 });
 
 const FEE = { fixedPct: 4, transactionPct: '5.2', servicePct: 3, optionalPct: 2, returnFee: 0, perItemFee: 1500, roundStep: 1, roundEnding: 0 };
-async function activeFee(companyId: string, shopId: string) {
-  await testPool().query(
-    `insert into finance.config_versions (company_id, kind, shop_id, status, payload, effective_from, created_by, approved_by, approved_at)
-     values ($1, 'fee', $2, 'active', $3, '2026-10-01', $4, $5, now())`,
-    [companyId, shopId, JSON.stringify(FEE), randomUUID(), randomUUID()],
-  );
-}
+/** Gian hàng nối sẵn có phí 0 (`connectingShop`): thay bằng biểu phí của ca. */
+const activeFee = (companyId: string, shopId: string) => seedFeeConfig(companyId, shopId, FEE);
 
 describe('giá của SKU tạo từ sàn (Thành chốt 20/11/2026)', () => {
   it('giá chuẩn = giá sàn; giá muốn bán tính ngược theo phí, bộ lọc ra đúng giá sàn; không bản chờ, không sự kiện đổi giá', async () => {
@@ -248,17 +244,17 @@ describe('giá của SKU tạo từ sàn (Thành chốt 20/11/2026)', () => {
     expect(events.rows[0].n).toBe(0);
   });
 
-  it('gian hàng chưa có phí: giá muốn bán null, giá chuẩn vẫn là giá sàn', async () => {
+  it('gian hàng chưa có phí: 409 fee_not_configured, không tạo SKU kho (onboarding 09/12/2026)', async () => {
     const c = await createCompany({ optionalModules: [] });
     const t = tag();
     remote = [sku('l1', `p-${t}`, `NOF-${t}`, `Áo len ${t}`, { price: '99000' })];
-    const { setup } = await connectingShop(c);
-    expect((await setup({ decisions: [create('l1')], createGroupId: await groupOf(c.companyId) })).status).toBe(200);
-    const { rows } = await testPool().query(
-      'select standard_price, target_net_price from product.product_variants where company_id = $1 and sku = $2',
-      [c.companyId, `NOF-${t}`],
-    );
-    expect(rows[0]).toEqual({ standard_price: '99000.00', target_net_price: null });
+    const { shopId, setup } = await connectingShop(c);
+    await testPool().query("delete from finance.config_versions where shop_id = $1 and kind = 'fee'", [shopId]);
+    const res = await setup({ decisions: [create('l1')], createGroupId: await groupOf(c.companyId) });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('fee_not_configured');
+    const { rows } = await testPool().query('select 1 from product.product_variants where company_id = $1 and sku = $2', [c.companyId, `NOF-${t}`]);
+    expect(rows).toEqual([]);
   });
 });
 

@@ -211,6 +211,7 @@ async function waitingShop(c: Company, externalSkuIds = ['sku-os']): Promise<{ s
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   expect(token.status).toBe(201);
   const shopId = token.body.shop.id as string;
+  await seedFeeConfig(c.companyId, shopId);
   const res = await app().post(`/api/v1/channel/shops/${shopId}/setup`).set(auth(c)).send({ externalSkuIds, openingStock: 'stocktake', returnWindowDays: 7 });
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   await testPool().query('update channel.shops set open_orders_pulled_at = now() where id = $1', [shopId]);
@@ -464,6 +465,7 @@ describe('phiếu đầu kỳ ghi sổ thì thoát chờ kiểm kê (#198 AC-11,
       .set(auth(c))
       .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
     const secondId = second.body.shop.id as string;
+    await seedFeeConfig(c.companyId, secondId);
     const blocked = await app().post(`/api/v1/channel/shops/${secondId}/setup`).set(auth(c)).send({ externalSkuIds: [], openingStock: 'push', returnWindowDays: 7 });
     expect(blocked.status).toBe(422);
 
@@ -700,6 +702,7 @@ describe('đẩy listing khi đang giữ tồn: 409 (§18.6.11)', () => {
       .set(auth(c))
       .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
     const second = token.body.shop.id as string;
+    await seedFeeConfig(c.companyId, second);
     const setup = await app().post(`/api/v1/channel/shops/${second}/setup`).set(auth(c)).send({ externalSkuIds: [], openingStock: 'push', returnWindowDays: 7 });
     expect(setup.status, JSON.stringify(setup.body)).toBe(200);
     await mapCategory(c, second);

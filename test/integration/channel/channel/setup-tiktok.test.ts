@@ -13,7 +13,7 @@ import { AppError } from '#src/shared/errors/app-error.ts';
 import { logger } from '#src/shared/logger.ts';
 import { createCompany } from '../../helpers/company.ts';
 import { testApp } from '../../helpers/http.ts';
-import { setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
+import { seedFeeConfig, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const config = { appKey: 'tk', appSecret: 'ts', serviceId: undefined, apiUrl: 'https://open.tiktok.test', authUrl: 'https://auth.tiktok.test' };
 const ok = (data: unknown) => new Response(JSON.stringify({ code: 0, message: 'Success', request_id: 'r', data }), { status: 200 });
@@ -68,6 +68,8 @@ const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
       ],
     });
   }
+  // Kiểm gian hàng bán được lúc hoàn tất thiết lập (onboarding 09/12/2026): có kho bán, prerequisites đạt.
+  if (u.pathname === '/logistics/202309/warehouses') return ok({ warehouses: [{ id: 'W1', type: 'SALES_WAREHOUSE', is_default: true }] });
   return ok({});
 });
 
@@ -120,6 +122,7 @@ describe('thiết lập gian hàng TikTok: SKU có sẵn trên shop (#282)', () 
     expect(connected.status).toBe(201);
     const shop = connected.body.shop as { id: string; status: string };
     appShopId = shop.id;
+    await seedFeeConfig(company.companyId, appShopId);
     expect(shop.status).toBe('connecting');
     // Đếm lúc nối không lật trang, không đọc nhãn biến thể (review chéo S-3): trang đầu chưa chứa hết gian hàng
     // (`total_count` 5, trang 2 sản phẩm) nên số phân loại null; số sản phẩm = 5 trừ 1 đã xoá. Hai lời gọi Search.
@@ -198,6 +201,8 @@ describe('thiết lập gian hàng TikTok: SKU có sẵn trên shop (#282)', () 
     fetchFn.mockClear();
     expect((await finish({ decisions: [{ externalSkuId: '1738338453674427921', variantId: mugWhite.id }] })).status).toBe(503);
     expect((await finish({ externalSkuIds: ['1738338453674427921'] })).status).toBe(503);
-    expect(fetchFn.mock.calls.filter(([u]) => new URL(String(u)).pathname.startsWith('/product/'))).toEqual([]);
+    // Chỉ còn lời gọi kiểm gian hàng bán được (prerequisites), không đọc SKU, sản phẩm.
+    const paths = fetchFn.mock.calls.map(([u]) => new URL(String(u)).pathname).filter((p) => p.startsWith('/product/'));
+    expect(paths.filter((p) => p !== '/product/202312/prerequisites')).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@
 import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { getDb, requireCompanyId } from '../../../../shared/db/client.ts';
 import { type DraftConfirmed, draftConfirmedOf, draftOf, reconcileWithRemote, type SetupDraft } from '../domain/setup-draft.ts';
+import { type SellingReadiness, sellingReadinessOf } from '../domain/selling-readiness.ts';
 import type { ShopStatus } from '../domain/shop.ts';
 import { listings, priceCalculations, rawOrders, remoteSkus, shopProducts, shops } from './schema.ts';
 
@@ -263,11 +264,17 @@ export async function recordOpenOrderPullError(id: string, message: string): Pro
 export async function shopSetupState(): Promise<{
   connected: { id: string; status: ShopStatus }[];
   setUp: number;
-  current: { id: string; status: ShopStatus; draftConfirmed: DraftConfirmed } | null;
+  current: { id: string; status: ShopStatus; draftConfirmed: DraftConfirmed; sellingReadiness: SellingReadiness | null } | null;
 }> {
   const companyId = requireCompanyId('shopSetupState');
   const rows = await getDb()
-    .select({ id: shops.id, status: shops.status, orderCutoffAt: shops.orderCutoffAt, setupDraft: shops.setupDraft })
+    .select({
+      id: shops.id,
+      status: shops.status,
+      orderCutoffAt: shops.orderCutoffAt,
+      setupDraft: shops.setupDraft,
+      sellingReadiness: shops.sellingReadiness,
+    })
     .from(shops)
     .where(and(eq(shops.companyId, companyId), ne(shops.status, 'disconnected')))
     .orderBy(asc(shops.createdAt), asc(shops.id));
@@ -275,7 +282,14 @@ export async function shopSetupState(): Promise<{
   return {
     connected: rows.map(({ id, status }) => ({ id, status })),
     setUp: rows.filter((r) => r.orderCutoffAt).length,
-    current: current ? { id: current.id, status: current.status, draftConfirmed: draftConfirmedOf(current.setupDraft) } : null,
+    current: current
+      ? {
+          id: current.id,
+          status: current.status,
+          draftConfirmed: draftConfirmedOf(current.setupDraft),
+          sellingReadiness: sellingReadinessOf(current.sellingReadiness),
+        }
+      : null,
   };
 }
 
@@ -327,6 +341,11 @@ export async function readSetupDraft(id: string, lock = false) {
     .where(eq(shops.id, id));
   const [row] = lock ? await q.for('no key update') : await q;
   return row ? { status: row.status, orderCutoffAt: row.orderCutoffAt, draft: draftOf(row.raw), version: row.version } : undefined;
+}
+
+/** Ghi kết quả kiểm bán được của gian hàng; không tăng `version` (số đo của sàn, không phải dữ liệu người dùng sửa). */
+export async function writeSellingReadiness(id: string, value: SellingReadiness): Promise<void> {
+  await getDb().update(shops).set({ sellingReadiness: value }).where(eq(shops.id, id));
 }
 
 /** Ghi nháp và tăng `setup_draft_version`; chỉ khi gian hàng còn `connecting` và còn đúng `expected`. Trả version mới. */

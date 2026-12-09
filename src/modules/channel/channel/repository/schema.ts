@@ -34,6 +34,7 @@ import type {
 } from '../domain/product-spec.ts';
 import type { RemoteSkusFullError } from '../domain/remote-skus-refresh.ts';
 import type { SetupDraft } from '../domain/setup-draft.ts';
+import type { SellingReadiness } from '../domain/selling-readiness.ts';
 import type { BlockerTarget } from '../domain/blocker.ts';
 import type { PushErrorKind } from '../domain/platform-error.ts';
 
@@ -175,6 +176,11 @@ export const shops = channelSchema.table(
     setupDraft: jsonb('setup_draft').$type<SetupDraft>(),
     /** Bộ đếm của nháp (`draftVersion`), dùng chung cho `PUT /setup/draft` và `POST sku-links`; tách khỏi `version` của gian hàng. */
     setupDraftVersion: integer('setup_draft_version').notNull().default(0),
+    /**
+     * Lần kiểm gần nhất gian hàng đã bán được trên sàn chưa (onboarding 09/12/2026, hình dạng `domain/selling-readiness.ts`,
+     * đọc an toàn bằng `sellingReadinessOf`): ghi sau khi nối, khi bấm Kiểm tra lại và khi hoàn tất thiết lập. Null là chưa kiểm.
+     */
+    sellingReadiness: jsonb('selling_readiness').$type<SellingReadiness>(),
     ...timestamps,
     ...version,
   },

@@ -14,7 +14,7 @@ import { createCompany } from '../../helpers/company.ts';
 import { raceBehindLock } from '../../helpers/locks.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const variant = (sku: string, productName: string, attributesLabel = ''): ListingVariant => ({
   id: randomUUID(),
@@ -95,6 +95,7 @@ async function connectingShop(sync = true) {
     .set('Authorization', `Bearer ${c.ceo.token}`)
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   const shopId = res.body.shop.id as string;
+  await seedFeeConfig(c.companyId, shopId);
   if (sync) await syncRemoteSkus(c.companyId, shopId);
   await testPool().query(
     `insert into channel.listings (company_id, shop_id, variant_id, seller_sku, status, external_sku_id, external_product_id)

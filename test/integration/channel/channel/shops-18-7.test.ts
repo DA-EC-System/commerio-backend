@@ -103,10 +103,10 @@ async function setStatus(id: string, status: string, cutoff: Date | null = null)
 }
 
 describe('§18.7.1 số liệu trên Shop', () => {
-  it('gian hàng mới: đếm 0, statusChangedAt bằng createdAt, feeConfigVersion null, ở cả danh sách và chi tiết', async () => {
+  it('gian hàng mới: đếm 0, statusChangedAt bằng createdAt, feeConfigId null, ở cả danh sách và chi tiết', async () => {
     const { shop } = await connect(seller());
-    expect(shop).toMatchObject({ pendingOrderCount: 0, orders7d: 0, feeConfigVersion: null, statusChangedAt: shop.createdAt });
-    const fields = (s: typeof shop) => [s.pendingOrderCount, s.orders7d, s.statusChangedAt, s.feeConfigVersion];
+    expect(shop).toMatchObject({ pendingOrderCount: 0, orders7d: 0, feeConfigId: null, statusChangedAt: shop.createdAt });
+    const fields = (s: typeof shop) => [s.pendingOrderCount, s.orders7d, s.statusChangedAt, s.feeConfigId];
     expect(fields(await listed(shop.id))).toEqual([0, 0, shop.createdAt, null]);
     expect(fields(await shopDetail(shop.id))).toEqual([0, 0, shop.createdAt, null]);
   });

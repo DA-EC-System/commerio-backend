@@ -1,0 +1,1 @@
+ALTER TABLE "channel"."shops" ADD COLUMN "selling_readiness" jsonb;
