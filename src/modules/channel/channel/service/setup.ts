@@ -533,7 +533,8 @@ async function finishSetupWith(
   if (wantsCreate && !canManageProducts(actor)) throw new AppError(403, 'forbidden', 'Bạn không có quyền tạo sản phẩm');
   // SKU sàn từ bản sao (nhãn biến thể đã có, cần cho dòng tạo SKU kho #500); không gọi sàn trong request.
   const candidates = await suggestions(port, actor, shopId);
-  const { returnWindow } = capabilitiesOf((await withCompany(actor.companyId, () => ownShop(shopId))).platform);
+  const current = await withCompany(actor.companyId, () => ownShop(shopId));
+  const { returnWindow } = capabilitiesOf(current.platform);
   const { firstShopOfCompany, awaitingStocktake } = await companySetupState(actor, shopId);
   const errors: Record<string, string> = {};
   if (awaitingStocktake) errors.openingStock = awaitingError(awaitingStocktake);
@@ -545,8 +546,9 @@ async function finishSetupWith(
   const returnWindowInvalid = returnWindowError(returnWindow, input.returnWindowDays);
   if (returnWindowInvalid) errors.returnWindowDays = returnWindowInvalid;
   if (Object.keys(errors).length) throw new AppError(422, 'validation_failed', 'Dữ liệu không hợp lệ', { errors });
-  // Hỏi sàn ngoài giao dịch (gian hàng có thể vừa sửa trên Seller Center); sàn lỗi thì không chặn.
-  const readiness = await refreshSellingReadiness(actor.companyId, shopId);
+  // Hỏi sàn ngoài giao dịch (gian hàng có thể vừa sửa trên Seller Center), sau mọi lỗi rẻ; sàn lỗi thì không chặn. Gian hàng
+  // không ở `connecting` thì `assertTransition` dưới trả 409, không gọi sàn.
+  const readiness = current.status === 'connecting' ? await refreshSellingReadiness(actor.companyId, shopId) : null;
 
   const stocktake = await withCompany(actor.companyId, async () => {
     // Kiểm lại dưới khoá của công ty: thiết lập của gian hàng khác (vd vừa vào chế độ chờ kiểm kê) chạy song song thì

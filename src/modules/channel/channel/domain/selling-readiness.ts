@@ -59,7 +59,7 @@ export function setupGate(shopId: string, feeActive: boolean, readiness: Selling
   if (!feeActive) {
     return {
       code: 'fee_not_configured',
-      message: 'Gian hàng chưa có cấu hình phí sàn đang áp dụng. Soạn cấu hình phí ở bước Phí sàn (cần CEO duyệt) rồi hoàn tất',
+      message: 'Gian hàng chưa có cấu hình phí sàn đang áp dụng. Soạn cấu hình phí ở bước Phí sàn rồi hoàn tất',
       details: { shopId, target: { kind: 'shop', field: 'fee_config' } },
     };
   }
