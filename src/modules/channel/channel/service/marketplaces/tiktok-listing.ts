@@ -244,10 +244,6 @@ function matchSkus(sellerSkus: readonly string[], rows: Row[] | undefined, stric
 export function tiktokListingMethods(client: TiktokClient, deps: TiktokListingDeps = {}): ListingMethods {
   const warehouses = new Map<string, { at: number; id: Promise<string> }>();
 
-  /**
-   * Kho bán mặc định của gian hàng (`type = SALES_WAREHOUSE`, ưu tiên `is_default`). Update Inventory đòi đủ kho đang gán
-   * cho SKU; Commerio một kho nên mọi SKU của app nằm ở kho mặc định (tạo sản phẩm cũng gán kho này).
-   */
   /** Mã kho bán mặc định đọc thẳng từ sàn (không giữ); gian hàng chưa có kho bán thì null. */
   async function salesWarehouse(token: string): Promise<string | null> {
     const data = await client.call<{ warehouses?: Row[] }>('GET', '/logistics/202309/warehouses', { token });
@@ -256,6 +252,10 @@ export function tiktokListingMethods(client: TiktokClient, deps: TiktokListingDe
     return pick && typeof pick.id === 'string' ? pick.id : null;
   }
 
+  /**
+   * Kho bán mặc định của gian hàng (`type = SALES_WAREHOUSE`, ưu tiên `is_default`), giữ 1 giờ. Update Inventory đòi đủ kho
+   * đang gán cho SKU; Commerio một kho nên mọi SKU của app nằm ở kho mặc định (tạo sản phẩm cũng gán kho này).
+   */
   function defaultWarehouse(token: string): Promise<string> {
     const shopId = unpackTiktokToken(token).shopId;
     const hit = warehouses.get(shopId);

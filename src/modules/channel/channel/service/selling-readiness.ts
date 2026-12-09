@@ -41,15 +41,21 @@ async function readinessFromMarketplace(companyId: string, shopId: string, now: 
     const checks: ReadinessCheck[] = await adapter.checkSellingReadiness(accessToken);
     return { checkedAt, checks, error: null };
   } catch (err) {
-    if (!(err instanceof MarketplaceError)) throw err;
-    logger.warn({ err, shopId }, 'selling_readiness: không hỏi được sàn');
-    return { checkedAt, checks: [], error: { message: `Chưa kiểm được gian hàng trên ${adapter.name}: ${toAppError(err).message}. Bấm Kiểm tra lại sau ít phút` } };
+    // Kiểm chỉ để báo sớm: lỗi nào (kể cả lỗi lạ của adapter) cũng thành cảnh báo, không chặn hoàn tất thiết lập.
+    if (!(err instanceof MarketplaceError)) logger.error({ err, shopId }, 'selling_readiness: lỗi không dự kiến');
+    else logger.warn({ err, shopId }, 'selling_readiness: không hỏi được sàn');
+    const reason = err instanceof MarketplaceError ? toAppError(err).message : 'lỗi hệ thống';
+    return { checkedAt, checks: [], error: { message: `Chưa kiểm được gian hàng trên ${adapter.name}: ${reason}. Bấm Kiểm tra lại sau ít phút` } };
   }
 }
 
-/** Consumer `channel.shop_status_changed`: gian hàng vừa nối (`connecting`) hoặc nối lại (`active`) thì xếp một lượt kiểm. */
-export async function onShopConnectedForReadiness(payload: { shopId: string; to: string }): Promise<void> {
+/**
+ * Consumer `channel.shop_status_changed`: gian hàng vừa nối (`connecting`) hoặc nối lại (`active`) thì xếp một lượt kiểm.
+ * Hoàn tất thiết lập (`connecting → active`) vừa kiểm trong request nên bỏ.
+ */
+export async function onShopConnectedForReadiness(payload: { shopId: string; from: string | null; to: string }): Promise<void> {
   if (payload.to !== 'connecting' && payload.to !== 'active') return;
+  if (payload.from === 'connecting' && payload.to === 'active') return;
   const owner = await shopOwnerOf(payload.shopId);
   if (!owner) return;
   await sendJob(sellingReadinessQueue, { shopId: payload.shopId, companyId: owner.companyId }, { key: payload.shopId });
