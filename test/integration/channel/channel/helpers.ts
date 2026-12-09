@@ -78,6 +78,13 @@ export async function activateShop(shopId: string): Promise<void> {
  * chưa có phí không đăng được (`fee_not_configured`); mặc định phí 0 để giá đăng như trước (giá chuẩn khi chưa có giá muốn bán).
  */
 export async function seedFeeConfig(companyId: string, shopId: string, payload: object = { fixedPct: 0, transactionPct: 0, servicePct: 0, optionalPct: 0, returnFee: 0 }) {
+  // Hoàn tất thiết lập đã cần phí (onboarding 09/12/2026) nên gian hàng thường có sẵn một bản: gọi lại thì thay payload,
+  // không chèn bản thứ hai (EXCLUDE `config_versions_no_overlap`).
+  const updated = await testPool().query(
+    `update finance.config_versions set payload = $3 where company_id = $1 and kind = 'fee' and shop_id = $2 and status = 'active'`,
+    [companyId, shopId, JSON.stringify(payload)],
+  );
+  if (updated.rowCount) return;
   await testPool().query(
     `insert into finance.config_versions (company_id, kind, shop_id, status, payload, effective_from, created_by, approved_by, approved_at)
      values ($1, 'fee', $2, 'active', $3, '2026-01-01', gen_random_uuid(), gen_random_uuid(), now())`,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ProblemDetailsSchema } from '../../../../shared/http/openapi.ts';
 import { StatusChangeSchema } from '../../../../shared/http/status-change.ts';
 import { MISSING_REASONS, PLATFORM_KINDS } from '../domain/product-spec.ts';
+import { READINESS_CODES } from '../domain/selling-readiness.ts';
 import { DRAFT_STEPS } from '../domain/setup-draft.ts';
 
 // Sàn kiểm theo danh sách adapter đã đăng ký ở service (422 `marketplace_unsupported`, Documents/21 §18.4), không viết cứng ở đây.
@@ -84,6 +85,26 @@ export const ShopCapabilities = z
   .strict()
   .meta({ id: 'ShopCapabilities', description: 'Năng lực sàn do adapter khai (Documents/21 §18.6.3); FE rẽ nhánh theo đây, không theo mã sàn' });
 
+export const ReadinessCheckSchema = z
+  .object({
+    code: z.enum(READINESS_CODES).meta({ description: '`shop_not_eligible`: sàn chưa cho đăng bán (hồ sơ, điều kiện); `no_warehouse`: chưa có kho bán hàng' }),
+    ok: z.boolean(),
+    message: z.string().meta({ description: 'Câu cho người bán, hiện nguyên văn: thiếu gì, sửa ở đâu' }),
+    fixUrl: z.string().nullable().meta({ description: 'Chỗ sửa trên Seller Center; null khi đạt' }),
+  })
+  .meta({ id: 'ReadinessCheck' });
+
+export const SellingReadinessSchema = z
+  .object({
+    checkedAt: z.string().meta({ description: 'Lúc kiểm (ISO)' }),
+    checks: z.array(ReadinessCheckSchema),
+    error: z
+      .object({ message: z.string() })
+      .nullable()
+      .meta({ description: 'Không hỏi được sàn (lỗi tạm, mất kết nối): chỉ cảnh báo kèm nút Kiểm tra lại, không chặn hoàn tất thiết lập' }),
+  })
+  .meta({ id: 'SellingReadiness' });
+
 export const Shop = z
   .object({
     id: z.uuid(),
@@ -164,8 +185,12 @@ export const Shop = z
       description: 'Số đơn khách đặt trong 7 × 24 giờ tính lùi từ lúc gọi, theo `placedAt` của đơn (lúc đặt trên sàn) (21 §18.7.1)',
     }),
     statusChangedAt: iso.meta({ description: 'Lần đổi `status` gần nhất; chưa đổi lần nào thì bằng `createdAt` (21 §18.7.1)' }),
-    feeConfigVersion: z.number().int().nullable().meta({
-      description: 'Số phiên bản cấu hình phí đang áp cho gian hàng (21 §21.4); `null` tới khi có commerio-backend#230',
+    feeConfigId: z.uuid().nullable().meta({
+      description: 'Id cấu hình phí (`FinanceConfig`, 21 §21.4) đang áp dụng hôm nay cho gian hàng; `null` khi chưa có (onboarding 09/12/2026)',
+    }),
+    sellingReadiness: SellingReadinessSchema.nullable().meta({
+      description:
+        'Lần kiểm gần nhất gian hàng đã bán được trên sàn chưa (21 §18.7.1): kiểm sau khi nối, khi `POST …/readiness/recheck`, khi hoàn tất thiết lập. `null` là chưa kiểm. Sàn chưa có phép kiểm (Lazada) thì `checks: []`',
     }),
     walletMismatch: z.boolean().meta({
       description: 'Lần đối soát `done` gần nhất có số của gian hàng ra lệch ví (`walletDiff` khác 0); gian hàng chưa có lần nào như vậy thì `false` (21 §21.3, commerio-backend#251)',

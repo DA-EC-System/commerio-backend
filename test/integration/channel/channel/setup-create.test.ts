@@ -14,7 +14,7 @@ import { addMember, createCompany, createCustomRole } from '../../helpers/compan
 import { createVariant } from '../../helpers/catalog.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig, setupCandidatesAs, syncRemoteSkus } from './helpers.ts';
 
 const sku = (id: string, productId: string, sellerSku: string, title: string, extra: Partial<RemoteSku> = {}): RemoteSku => ({
   externalProductId: productId,
@@ -62,6 +62,7 @@ async function connectingShop(c: Company, token = c.ceo.token, withActive = true
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   expect(res.status).toBe(201);
   const shopId = res.body.shop.id as string;
+  await seedFeeConfig(c.companyId, shopId);
   await syncRemoteSkus(c.companyId, shopId);
   const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
   return {

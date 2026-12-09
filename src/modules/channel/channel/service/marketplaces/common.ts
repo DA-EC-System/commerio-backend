@@ -6,6 +6,7 @@ import type { RemoteState } from '../../domain/listing.ts';
 import type { PlatformAttribute, PlatformKind, VariantCapabilities } from '../../domain/product-spec.ts';
 import type { DeclaredCapabilities, ShopCapabilities } from '../../domain/shop.ts';
 import type { PlatformErrorDetail, PlatformErrorRule } from '../../domain/platform-error.ts';
+import type { ReadinessCheck } from '../../domain/selling-readiness.ts';
 import type { ResponsibleOrg } from '../../../../core/index.ts';
 
 export type { DeclaredCapabilities, PlatformAttribute, ShopCapabilities };
@@ -986,6 +987,12 @@ export interface MarketplaceAdapter {
    * mặc định của gian hàng; kho khác không đọc tồn, không đẩy tồn, không nhận món xuất từ đó. Sàn chỉ có một kho thì không cần.
    */
   listWarehouses?(accessToken: string): Promise<PlatformWarehouse[]>;
+  /**
+   * Gian hàng đã đủ điều kiện bán trên sàn chưa (onboarding bán được, 09/12/2026): mỗi mục một `ReadinessCheck`, `ok = false`
+   * khi sàn trả rõ là chưa đạt. Lỗi gọi sàn thì ném như mọi hàm (bên gọi ghi thành cảnh báo, không chặn). Sàn chưa có thì
+   * không khai, coi như không có mục nào (Lazada).
+   */
+  checkSellingReadiness?(accessToken: string): Promise<ReadinessCheck[]>;
   /** Một đơn kèm các món (#105). */
   getOrder?(accessToken: string, externalOrderId: string): Promise<RemoteOrder>;
   /**

@@ -17,7 +17,7 @@ import { addMember, createCompany } from '../../helpers/company.ts';
 import { setModuleEnabled } from '../../helpers/state.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
-import { fakeAdapter } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig } from './helpers.ts';
 
 const variant = (sku: string, productName = 'Áo', attributesLabel = ''): ListingVariant => ({
   id: randomUUID(),
@@ -77,6 +77,7 @@ async function connectingShop(company: Company): Promise<string> {
     .set('Authorization', `Bearer ${company.ceo.token}`)
     .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` });
   expect(res.status).toBe(201);
+  await seedFeeConfig(company.companyId, res.body.shop.id);
   return res.body.shop.id as string;
 }
 

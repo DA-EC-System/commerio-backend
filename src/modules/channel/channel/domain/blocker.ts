@@ -1,5 +1,6 @@
 // Mục chặn đẩy listing dùng chung cho readiness, push, push-preview và lỗi đẩy của sàn (be#564, #566, #567; Documents/21 §18.10).
 // Đặt ở domain để hàm thuần (domain/push-error.ts) import được; service/push-block.ts dựng mục chặn và re-export.
+import type { ReadinessCode } from './selling-readiness.ts';
 
 /** Mã chặn (21 §18.5, §18.6.4, §18.10). */
 export type BlockerCode =
@@ -95,3 +96,40 @@ export function groupBlockers(rows: readonly { variantId: string; items: readonl
   }
   return [...byKey.values()];
 }
+
+/**
+ * Ai phải sửa để hết chặn (onboarding bán được, 09/12/2026; Documents/21 §18.10): `company` (hồ sơ, thuế của công ty),
+ * `shop` (gian hàng: phí, điều kiện bán của sàn), `product` (dữ liệu sản phẩm, trạng thái listing). Khác `BlockerScope`
+ * (thứ tự hiển thị). Mã `company`, `shop` phải có bước wizard lo (`coveredBy` là khoá onboarding, `insight/onboarding`),
+ * test `test/unit/modules/channel/channel/domain/blocker-setup-scope.test.ts` kiểm. Channel không import onboarding (vòng).
+ */
+export type SetupScope = 'company' | 'shop' | 'product';
+
+const PRODUCT = { setupScope: 'product' } as const;
+
+/** Đủ mọi mã chặn đăng và mã kiểm bán được của sàn (kiểu `Record` bắt thêm mã mà quên khai). */
+export const BLOCKER_SETUP_SCOPE: Readonly<Record<BlockerCode | ReadinessCode, { setupScope: SetupScope; coveredBy?: string }>> = {
+  sku_not_ready: PRODUCT,
+  price_missing: PRODUCT,
+  category_unmapped: PRODUCT,
+  spec_incomplete: PRODUCT,
+  axis_limit: PRODUCT,
+  axis_unmapped_required: PRODUCT,
+  // Quyền category của gian hàng theo category của từng sản phẩm: bước wizard không sửa được, người bán đổi category.
+  category_not_permitted: PRODUCT,
+  dimensions_missing: PRODUCT,
+  images_missing: PRODUCT,
+  variant_images_missing: PRODUCT,
+  size_chart_missing: PRODUCT,
+  fee_not_configured: { setupScope: 'shop', coveredBy: 'fee_config' },
+  below_floor: PRODUCT,
+  platform_product_ambiguous: PRODUCT,
+  axis_shape: PRODUCT,
+  axis_unmapped: PRODUCT,
+  not_found: PRODUCT,
+  push_in_progress: PRODUCT,
+  mapping_pending: PRODUCT,
+  already_listed: PRODUCT,
+  shop_not_eligible: { setupScope: 'shop', coveredBy: 'connect_shop' },
+  no_warehouse: { setupScope: 'shop', coveredBy: 'connect_shop' },
+};

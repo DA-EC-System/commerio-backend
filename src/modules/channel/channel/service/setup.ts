@@ -9,6 +9,7 @@ import { moduleOfPermission } from '../../../../shared/auth/company-access.ts';
 import { pgError } from '../../../../shared/db/pg-error.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { missingSteps, type SetupDecision, type SetupDraft, changedOf } from '../domain/setup-draft.ts';
+import { setupGate } from '../domain/selling-readiness.ts';
 import { returnWindowError, shopMachine } from '../domain/shop.ts';
 import { listListingRows, nameSimilarities } from '../repository/listings.ts';
 import { listRemoteSkuRows, remoteSkuIdsOf, upsertRemoteSkus } from '../repository/remote-skus.ts';
@@ -25,6 +26,8 @@ import { sendOpenOrderPull, startShopJobs } from './shop-jobs.ts';
 import { recordShopTransition } from './shop-transition.ts';
 import { sendSpecFromMatch } from './spec-from-match.ts';
 import { PLATFORM_SKU_MAX, type PlatformProductInput } from '../../../product/index.ts';
+import { getEffectiveConfig, vnDate } from '../../../finance/index.ts';
+import { refreshSellingReadiness } from './selling-readiness.ts';
 import { targetForPrice } from '../domain/price-filter.ts';
 import { foldVi } from '../domain/fold-vi.ts';
 import { shopPriceConfig } from './price-inputs.ts';
@@ -542,6 +545,8 @@ async function finishSetupWith(
   const returnWindowInvalid = returnWindowError(returnWindow, input.returnWindowDays);
   if (returnWindowInvalid) errors.returnWindowDays = returnWindowInvalid;
   if (Object.keys(errors).length) throw new AppError(422, 'validation_failed', 'Dữ liệu không hợp lệ', { errors });
+  // Hỏi sàn ngoài giao dịch (gian hàng có thể vừa sửa trên Seller Center); sàn lỗi thì không chặn.
+  const readiness = await refreshSellingReadiness(actor.companyId, shopId);
 
   const stocktake = await withCompany(actor.companyId, async () => {
     // Kiểm lại dưới khoá của công ty: thiết lập của gian hàng khác (vd vừa vào chế độ chờ kiểm kê) chạy song song thì
@@ -562,6 +567,11 @@ async function finishSetupWith(
       const locked = await readSetupDraft(shopId, true);
       assertDraftReady(locked ?? { draft: null, version: 0 }, input.draftVersion);
     }
+    // Bán được ngay sau thiết lập (onboarding 09/12/2026): phải có phí đang áp dụng (cùng điều kiện chặn đăng ở `push-check`)
+    // và sàn không báo rõ là chưa bán được. Kiểm sau các lỗi trạng thái, nháp để mã lỗi cũ giữ nguyên.
+    const feeActive = (await getEffectiveConfig('fee', shop.id, vnDate(new Date()))) !== null;
+    const gate = setupGate(shop.id, feeActive, readiness);
+    if (gate) throw new AppError(409, gate.code, gate.message, gate.details);
     if (toCreate.length) {
       picked.push(...(await createFromRemote(port, actor, shop, (productId) => input.createGroups?.get(productId) ?? input.createGroupId, toCreate)));
     }

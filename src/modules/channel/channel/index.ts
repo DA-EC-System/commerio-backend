@@ -12,6 +12,7 @@ import { runProductPush } from './service/product-push.ts';
 import { runProductRegroup } from './service/product-regroup.ts';
 import { runRemoteSkusRefresh } from './service/remote-skus.ts';
 import { runSpecFromMatch } from './service/spec-from-match.ts';
+import { onShopConnectedForReadiness, runSellingReadiness, sellingReadinessQueue } from './service/selling-readiness.ts';
 import { onAvailableChanged } from './service/listing-sync.ts';
 import { onSpecFieldDeleted, onSpecOptionDeleted } from './service/spec-mappings.ts';
 import { handleAllocationDone, handleStocktakePosted } from './service/opening-stocktake.ts';
@@ -87,6 +88,9 @@ export const channelModule: ModuleDefinition = {
     // Nối gian hàng (#569, 21 §18.5): bảo đảm có cây category, đọc quyền category của gian hàng (sàn có quyền theo gian hàng).
     registerChannelConsumer('channel.shop_status_changed', (e) => onShopConnecting(e.payload), { consumer: 'channel-category-on-connect' });
     await workChannelQueue(permissionsSyncQueue, (job, attempt) => runPermissionsSync(job, attempt));
+    // Gian hàng bán được trên sàn chưa (onboarding 09/12/2026): kiểm sau khi nối, nối lại.
+    registerChannelConsumer('channel.shop_status_changed', (e) => onShopConnectedForReadiness(e.payload), { consumer: 'channel-selling-readiness' });
+    await workChannelQueue(sellingReadinessQueue, runSellingReadiness);
     await scheduleCategorySync();
     await reconcileShopJobs();
     // Thư báo CEO, Admin khi gian hàng sắp hết hoặc đã mất uỷ quyền (#312): xếp mốc mỗi 15 phút, consumer gửi thư.
@@ -115,6 +119,7 @@ export { listMarketplaces } from './repository/marketplaces.ts';
 
 // Gian hàng của công ty cho checklist onboarding (#461).
 export { shopSetupState } from './repository/shops.ts';
+export type { ReadinessCheck, ReadinessCode, SellingReadiness } from './domain/selling-readiness.ts';
 // Tồn trên sàn theo biến thể của phiếu kiểm kê đầu kỳ cho inventory (#569), tiêm qua `ctx.platformStockOf` ở `src/wiring.ts`.
 export { remoteStockByVariant } from './repository/remote-skus.ts';
 // Trạng thái chờ kiểm kê đầu kỳ của gian hàng cho fulfillment (#199 phần b), tiêm qua `ctx.stockHoldOf` ở `src/wiring.ts`.

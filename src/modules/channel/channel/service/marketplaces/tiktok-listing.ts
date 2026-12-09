@@ -32,6 +32,7 @@ import {
   toMillimeters,
 } from './common.ts';
 import { downloadImage, type ImageSourceOptions } from './image-source.ts';
+import type { ReadinessCheck } from '../../domain/selling-readiness.ts';
 import { tiktokCategoryEditBody, tiktokCategoryMismatch } from './tiktok-category-change.ts';
 import { RESPONSIBLE_ATTRS, tiktokCategoryNodes, tiktokLeafAttributes } from './tiktok-categories.ts';
 import { type TiktokClient, unpackTiktokToken } from './tiktok-client.ts';
@@ -122,7 +123,34 @@ type ListingMethods = Pick<
   | 'updatePriceQuantity'
   | 'deactivate'
   | 'activate'
+  | 'checkSellingReadiness'
 >;
+
+/** Seller Center TikTok Shop Việt Nam: chỗ người bán hoàn tất hồ sơ, thêm kho (không có link sâu theo mục). */
+export const TIKTOK_SELLER_CENTER_URL = 'https://seller-vn.tiktok.com/';
+
+/** Mục kiểm của gian hàng TikTok từ lý do prerequisites và việc có kho bán; câu cho người bán, wizard hiện nguyên văn. */
+export function tiktokReadinessChecks(prerequisiteReasons: readonly string[], hasSalesWarehouse: boolean): ReadinessCheck[] {
+  const eligible = !prerequisiteReasons.length;
+  return [
+    {
+      code: 'shop_not_eligible',
+      ok: eligible,
+      message: eligible
+        ? 'Gian hàng TikTok đủ điều kiện đăng bán'
+        : `Gian hàng TikTok chưa đủ điều kiện đăng bán: ${prerequisiteReasons.join('; ')}. Hoàn tất trên Seller Center rồi bấm Kiểm tra lại`,
+      fixUrl: eligible ? null : TIKTOK_SELLER_CENTER_URL,
+    },
+    {
+      code: 'no_warehouse',
+      ok: hasSalesWarehouse,
+      message: hasSalesWarehouse
+        ? 'Gian hàng TikTok đã có kho bán hàng'
+        : 'Gian hàng TikTok chưa có kho bán hàng (địa chỉ lấy hàng). Hoàn tất trên Seller Center rồi bấm Kiểm tra lại',
+      fixUrl: hasSalesWarehouse ? null : TIKTOK_SELLER_CENTER_URL,
+    },
+  ];
+}
 
 /** Đọc phản hồi Recommend Category (#400 lát 9): một leaf, đường dẫn nối tên các cấp theo `level`, quyền của leaf. */
 export function tiktokSuggestions(data: { categories?: Row[]; leaf_category_id?: unknown } | null | undefined): CategorySuggestion[] {
@@ -220,16 +248,22 @@ export function tiktokListingMethods(client: TiktokClient, deps: TiktokListingDe
    * Kho bán mặc định của gian hàng (`type = SALES_WAREHOUSE`, ưu tiên `is_default`). Update Inventory đòi đủ kho đang gán
    * cho SKU; Commerio một kho nên mọi SKU của app nằm ở kho mặc định (tạo sản phẩm cũng gán kho này).
    */
+  /** Mã kho bán mặc định đọc thẳng từ sàn (không giữ); gian hàng chưa có kho bán thì null. */
+  async function salesWarehouse(token: string): Promise<string | null> {
+    const data = await client.call<{ warehouses?: Row[] }>('GET', '/logistics/202309/warehouses', { token });
+    const sales = (data?.warehouses ?? []).filter((w) => w.type === 'SALES_WAREHOUSE');
+    const pick = sales.find((w) => w.is_default === true) ?? sales.find((w) => w.effect_status === 'ENABLED') ?? sales[0];
+    return pick && typeof pick.id === 'string' ? pick.id : null;
+  }
+
   function defaultWarehouse(token: string): Promise<string> {
     const shopId = unpackTiktokToken(token).shopId;
     const hit = warehouses.get(shopId);
     if (hit && Date.now() - hit.at < WAREHOUSE_TTL_MS) return hit.id;
     const id = (async () => {
-      const data = await client.call<{ warehouses?: Row[] }>('GET', '/logistics/202309/warehouses', { token });
-      const sales = (data?.warehouses ?? []).filter((w) => w.type === 'SALES_WAREHOUSE');
-      const pick = sales.find((w) => w.is_default === true) ?? sales.find((w) => w.effect_status === 'ENABLED') ?? sales[0];
-      if (!pick || typeof pick.id !== 'string') throw new MarketplaceError('rejected', 'no_warehouse', 'Gian hàng TikTok chưa có kho bán hàng');
-      return pick.id;
+      const pick = await salesWarehouse(token);
+      if (!pick) throw new MarketplaceError('rejected', 'no_warehouse', 'Gian hàng TikTok chưa có kho bán hàng');
+      return pick;
     })();
     warehouses.set(shopId, { at: Date.now(), id });
     // Lỗi thì không giữ, lần sau hỏi lại.
@@ -321,11 +355,15 @@ export function tiktokListingMethods(client: TiktokClient, deps: TiktokListingDe
    * `shop_not_eligible`, câu là lý do sàn trả (thiếu thì tên mục). Gọi thật 17/11/2026: shop thử đạt cả 10 mục.
    */
   async function assertShopEligible(token: string): Promise<void> {
+    const reasons = await prerequisiteFailures(token);
+    if (reasons.length) throw new MarketplaceError('rejected', 'shop_not_eligible', reasons.join('; '));
+  }
+
+  /** Lý do các mục `is_failed` của Check Listing Prerequisites 202312 (thiếu lý do thì tên mục); đạt hết thì rỗng. */
+  async function prerequisiteFailures(token: string): Promise<string[]> {
     const data = await client.call<{ check_results?: Row[] }>('GET', '/product/202312/prerequisites', { token });
     const failed = (data?.check_results ?? []).filter((r) => r.is_failed === true);
-    if (!failed.length) return;
-    const reasons = failed.flatMap((r) => (Array.isArray(r.fail_reasons) && r.fail_reasons.length ? r.fail_reasons.map(String) : [String(r.check_item)]));
-    throw new MarketplaceError('rejected', 'shop_not_eligible', reasons.join('; '));
+    return failed.flatMap((r) => (Array.isArray(r.fail_reasons) && r.fail_reasons.length ? r.fail_reasons.map(String) : [String(r.check_item)]));
   }
 
   /**
@@ -406,6 +444,11 @@ export function tiktokListingMethods(client: TiktokClient, deps: TiktokListingDe
   }
 
   return {
+    // Gian hàng bán được chưa (onboarding 09/12/2026): cùng hai lời gọi kiểm trước khi tạo sản phẩm, đọc thẳng từ sàn.
+    async checkSellingReadiness(token) {
+      const [reasons, warehouse] = await Promise.all([prerequisiteFailures(token), salesWarehouse(token)]);
+      return tiktokReadinessChecks(reasons, warehouse !== null);
+    },
     // Cây đầy đủ (#400): mọi node, quyền của gian hàng mang token. Get Categories bắt `shop_cipher` (G2.6): không token thì
     // không gọi.
     async categoryTree(token) {

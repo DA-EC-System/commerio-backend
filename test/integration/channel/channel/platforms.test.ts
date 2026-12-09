@@ -182,7 +182,7 @@ describe('GET /channel/shops/platforms (#163)', () => {
     ]);
     expect(schemas.ShopPlatform.properties).toHaveProperty('capabilities');
     expect(schemas.ShopPlatform.properties).toHaveProperty('reason');
-    for (const f of ['pendingOrderCount', 'orders7d', 'statusChangedAt', 'feeConfigVersion']) expect(schemas.Shop.properties).toHaveProperty(f);
+    for (const f of ['pendingOrderCount', 'orders7d', 'statusChangedAt', 'feeConfigId', 'sellingReadiness']) expect(schemas.Shop.properties).toHaveProperty(f);
     expect(schemas.ShopConnectionResult.properties).toHaveProperty('previousStatus');
     expect(schemas.ShopConnectionResult.properties).toHaveProperty('remoteProductCount');
     expect(schemas.ShopConnectionResult.properties).toHaveProperty('remoteSkuCount');

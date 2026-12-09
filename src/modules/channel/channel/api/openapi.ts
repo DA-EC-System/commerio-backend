@@ -211,6 +211,20 @@ export function registerChannelOpenApi(registry: OpenAPIRegistry): void {
     },
   });
   registry.registerPath({
+    method: 'post',
+    path: '/shops/:id/readiness/recheck',
+    summary: 'Kiểm lại gian hàng đã bán được trên sàn chưa (onboarding 09/12/2026)',
+    description:
+      'Cần `channel.shop.connect`. Hỏi sàn ngay (TikTok: điều kiện đăng bán, kho bán hàng; Lazada: không có mục), lưu và trả gian hàng có `sellingReadiness` mới. Sàn lỗi hay gian hàng mất kết nối: vẫn 200, `sellingReadiness.error` có câu cảnh báo.',
+    security: bearer,
+    request: { params: ShopParams },
+    responses: {
+      200: { description: 'Gian hàng sau khi kiểm', ...json(Shop) },
+      ...auth,
+      404: problemResponse('`not_found`'),
+    },
+  });
+  registry.registerPath({
     method: 'patch',
     path: '/shops/:id',
     summary: 'Sửa hạn trả hàng của gian hàng (§18.4, #362)',
@@ -767,7 +781,9 @@ export function registerChannelOpenApi(registry: OpenAPIRegistry): void {
     responses: {
       200: { description: 'Kết quả', ...json(ShopSetupResult) },
       ...onShop,
-      409: problemResponse('`invalid_transition`, `shop_not_connected`, `version_conflict`, `setup_draft_incomplete`, `remote_skus_not_synced`'),
+      409: problemResponse(
+        '`invalid_transition`, `shop_not_connected`, `version_conflict`, `setup_draft_incomplete`, `remote_skus_not_synced`; sau các mã đó: `fee_not_configured` (chưa có cấu hình phí đang áp dụng; kèm `shopId`, `target: { kind: \'shop\', field: \'fee_config\' }`), `shop_not_ready_to_sell` (sàn báo chưa bán được; kèm `shopId`, `checks` là các mục `ok = false`; sàn lỗi khi kiểm thì không chặn). Trước khi ghi, BE hỏi sàn và lưu `Shop.sellingReadiness`',
+      ),
       501: problemResponse(
         '`not_implemented` kèm `issue`, `owner`: `stocktake` khi chưa có cổng lập phiếu kiểm kê (commerio-backend#245, Bình); không ghi gì, gian hàng vẫn `connecting` (21 §18.7.9)',
       ),

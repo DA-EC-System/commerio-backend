@@ -3,7 +3,13 @@
 <!-- Sinh tự động bởi `npm run db:docs` từ db/migrations. Không sửa tay. -->
 
 `V<n>` là migration thứ n trong `db/migrations/meta/_journal.json`. Số không đổi sau khi merge vào `main`; migration của nhánh chưa merge mang số tạm, `npm run db:regen` có thể đẩy số lên.
-Mới nhất: **V163**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+Mới nhất: **V164**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+
+## V164 · 09/12/2026 · kiem-ban-duoc-gian-hang
+
+`db/migrations/20261209151929_kiem-ban-duoc-gian-hang.sql` · sinh từ schema
+
+- `channel.shops`: + cột `selling_readiness`
 
 ## V163 · 09/12/2026 · thuat-ngu-de-nghi-nhap
 

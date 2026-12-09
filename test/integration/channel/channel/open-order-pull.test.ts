@@ -18,7 +18,7 @@ import { createCompany } from '../../helpers/company.ts';
 import { testPool } from '../../helpers/db.ts';
 import { testApp } from '../../helpers/http.ts';
 import { noLineInfo, noOrderInfo, noShipping } from '../../order/sales/helpers.ts';
-import { fakeAdapter } from './helpers.ts';
+import { fakeAdapter, seedFeeConfig } from './helpers.ts';
 import { setStocktakePort } from '#src/modules/channel/channel/service/stocktake-port.ts';
 import { AppError } from '#src/shared/errors/app-error.ts';
 
@@ -152,6 +152,7 @@ describe('lượt kéo đơn còn mở (AC-12, AC-13, AC-16, AC-17, AC-19)', () 
           .send({ accessToken: `tok-${randomUUID().slice(0, 12)}` })
       ).body.shop.id as string;
     const [ok, failed] = [await shop(), await shop()];
+    for (const id of [ok, failed]) await seedFeeConfig(c.companyId, id);
     await testPool().query(
       "insert into channel.shops (company_id, platform, external_shop_id, shop_name, status, order_cutoff_at) values ($1, 'lazada', $2, 'Cũ', 'active', now())",
       [c.companyId, randomUUID()],
