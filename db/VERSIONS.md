@@ -3,7 +3,14 @@
 <!-- Sinh tự động bởi `npm run db:docs` từ db/migrations. Không sửa tay. -->
 
 `V<n>` là migration thứ n trong `db/migrations/meta/_journal.json`. Số không đổi sau khi merge vào `main`; migration của nhánh chưa merge mang số tạm, `npm run db:regen` có thể đẩy số lên.
-Mới nhất: **V162**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+Mới nhất: **V163**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+
+## V163 · 09/12/2026 · thuat-ngu-de-nghi-nhap
+
+`db/migrations/20261209131732_thuat-ngu-de-nghi-nhap.sql` · viết tay
+
+- viết tay: dữ liệu
+- Đổi "đơn đặt hàng nhập" thành "đề nghị nhập hàng" trong mô tả hai quyền nhập hàng (FE#512, theo Documents/29 mục 2).
 
 ## V162 · 03/12/2026 · quyen-kho-xem-gia-von
 
