@@ -78,7 +78,7 @@ export async function createReceipt(
 ) {
   return withCompany(actor.companyId, async () => {
     const request = isUuid(input.requestId) ? await lockRequest(input.requestId) : undefined;
-    if (!request) throw invalid({ requestId: 'Chọn đơn đặt hàng nhập' });
+    if (!request) throw invalid({ requestId: 'Chọn đề nghị nhập hàng' });
     if (request.status !== 'ordered' && request.status !== 'partially_received') {
       throw new AppError(409, 'invalid_transition', 'Đề nghị chưa đặt NCC hoặc đã đóng', { current: request.status });
     }
