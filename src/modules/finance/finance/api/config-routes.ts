@@ -10,12 +10,13 @@ import {
   dryRunConfig,
   getConfig,
   listConfigs,
+  quickConfig,
   updateDraft,
 } from '../service/config-versions.ts';
 import { listFeeTemplates } from '../service/fee-templates.ts';
 import type { FinanceContext } from '../service/settlement-views.ts';
 import { financeView } from './access.ts';
-import { ConfigActionBody, ConfigActionParams, ConfigListQuery, CreateConfigBody, FeeTemplateQuery, UpdateConfigBody } from './config-schemas.ts';
+import { ConfigActionBody, ConfigActionParams, ConfigListQuery, CreateConfigBody, FeeTemplateQuery, QuickConfigBody, UpdateConfigBody } from './config-schemas.ts';
 import { IdParams, VersionBody } from './schemas.ts';
 
 const caller = (res: Response): Caller => {
@@ -46,6 +47,10 @@ export function mountConfigRoutes(router: Router, ctx: FinanceContext): void {
   });
   router.post('/configs', manage, validate({ body: CreateConfigBody }), async (_req, res) => {
     res.status(201).json(await createConfig(ctx, caller(res), input<typeof CreateConfigBody>(res, 'body')));
+  });
+  // Thiết lập ban đầu (§21.4): tạo, chạy thử, gửi, duyệt (nếu người gọi tự duyệt được) trong một giao dịch.
+  router.post('/configs/quick', manage, validate({ body: QuickConfigBody }), async (_req, res) => {
+    res.status(201).json(await quickConfig(ctx, caller(res), input<typeof QuickConfigBody>(res, 'body')));
   });
   router.put('/configs/:id', manage, validate({ params: IdParams, body: UpdateConfigBody }), async (_req, res) => {
     res.json(await updateDraft(ctx, caller(res), id(res), input<typeof UpdateConfigBody>(res, 'body')));

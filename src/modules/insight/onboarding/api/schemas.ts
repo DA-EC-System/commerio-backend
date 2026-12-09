@@ -8,7 +8,9 @@ export const OnboardingItem = z.object({
   ref: z
     .object({ type: z.enum(['shop', 'stock_document']), id: z.string().uuid() })
     .nullable()
-    .describe('Chứng từ để FE dẫn tới khi chưa xong: gian hàng đang thiết lập, phiếu kiểm kê đầu kỳ chưa ghi sổ'),
+    .describe(
+      'Chứng từ để FE dẫn tới: gian hàng đang thiết lập (bước gian hàng, `fee_config`; `connect_shop` kể cả khi đã xong, để đọc `sellingReadiness`), phiếu kiểm kê đầu kỳ chưa ghi sổ',
+    ),
 });
 
 export const OnboardingResponse = z.object({
@@ -19,7 +21,9 @@ export const OnboardingResponse = z.object({
   next: z
     .object({
       key: z.enum(ONBOARDING_KEYS),
-      mine: z.boolean().describe('Người gọi có quyền làm mục này (tồn đầu kỳ theo trạng thái phiếu)'),
+      mine: z
+        .boolean()
+        .describe('Người gọi có quyền làm mục này (tồn đầu kỳ theo trạng thái phiếu; hồ sơ công ty kèm thuế, phí sàn theo `finance.config.approve`)'),
     })
     .nullable()
     .describe('Mục bắt buộc chưa xong đầu tiên của công ty, không lọc theo quyền; null khi mọi mục bắt buộc đã xong'),

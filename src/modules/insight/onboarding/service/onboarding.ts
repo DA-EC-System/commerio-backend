@@ -1,7 +1,8 @@
-// Đọc chéo core, product, channel qua cổng công khai (Documents/21 mục 11.3), trong một `withCompany`.
+// Đọc chéo core, product, channel, finance qua cổng công khai (Documents/21 mục 11.3), trong một `withCompany`.
 import { inTransaction, withCompany } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { shopSetupState } from '../../../channel/index.ts';
+import { activeConfigState } from '../../../finance/index.ts';
 import { companyProfileFilled, markOnboardingCompleted, onboardingCompletedAt, teamSetupState } from '../../../core/index.ts';
 import { hasCatalogData, openingStockState } from '../../../product/index.ts';
 import { missingRequired, type Onboarding, type OnboardingFacts, onboardingItems } from '../domain/items.ts';
@@ -9,14 +10,19 @@ import { missingRequired, type Onboarding, type OnboardingFacts, onboardingItems
 /** `reportEnabled`: lấy từ ngữ cảnh truy cập của người gọi (phân hệ đang bật), không cần cổng đọc thêm. */
 async function factsOf(companyId: string, reportEnabled: boolean): Promise<OnboardingFacts> {
   // Tuần tự: cùng một kết nối của giao dịch, chạy song song cũng xếp hàng ở pg.
-  const facts = await withCompany(companyId, async () => ({
-    profileFilled: await companyProfileFilled(),
-    team: await teamSetupState(),
-    shops: await shopSetupState(),
-    hasProduct: await hasCatalogData(),
-    opening: await openingStockState(),
-    completedAt: await onboardingCompletedAt(),
-  }));
+  const facts = await withCompany(companyId, async () => {
+    const shops = await shopSetupState();
+    return {
+      profileFilled: await companyProfileFilled(),
+      // Thuế và phí sàn của gian hàng đang thiết lập: cùng cách channel xét "đã cấu hình" khi đăng bán (mục 11.3).
+      config: await activeConfigState({ shopId: shops.current?.id ?? null }),
+      team: await teamSetupState(),
+      shops,
+      hasProduct: await hasCatalogData(),
+      opening: await openingStockState(),
+      completedAt: await onboardingCompletedAt(),
+    };
+  });
   return { ...facts, reportEnabled };
 }
 

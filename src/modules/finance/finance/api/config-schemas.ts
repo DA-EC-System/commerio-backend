@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CONFIG_KINDS, CONFIG_STATUSES, USER_ACTIONS } from '../domain/config-version.ts';
+import { CONFIG_KINDS, CONFIG_STATUSES, QUICK_KINDS, USER_ACTIONS } from '../domain/config-version.ts';
 import { page, VersionBody } from './schemas.ts';
 import { StatusChangeSchema } from '../../../../shared/http/status-change.ts';
 
@@ -43,6 +43,16 @@ export const CreateConfigBody = z
     }),
   })
   .meta({ id: 'FinanceConfigCreateRequest' });
+
+/** `POST /configs/quick` (§21.4, thiết lập ban đầu): hiệu lực từ hôm nay, tạo và duyệt trong một lần gọi. */
+export const QuickConfigBody = z
+  .object({
+    kind: z.enum(QUICK_KINDS, 'Loại cấu hình là fee, tax_regime hoặc tax_rules'),
+    shopId: z.uuid('Gian hàng không hợp lệ').optional(),
+    payload,
+    templateId: CreateConfigBody.shape.templateId,
+  })
+  .meta({ id: 'FinanceConfigQuickRequest' });
 
 export const FeeTemplateQuery = z.object({
   platform: z.string().trim().min(1).max(30).optional().meta({ description: 'Lọc theo mã sàn' }),

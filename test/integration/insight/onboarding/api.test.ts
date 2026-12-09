@@ -27,6 +27,25 @@ async function fillProfile(token: string) {
   expect(saved.status).toBe(200);
 }
 
+/** Thuế của bước 1 qua lệnh tạo nhanh (Documents/21 §21.4): người có quyền duyệt và tự duyệt được thì áp ngay. */
+async function setTax(token: string) {
+  for (const body of [
+    { kind: 'tax_regime', payload: { regime: 'household' } },
+    { kind: 'tax_rules', payload: { vatPct: 1, pitPct: 0.5, outputVatPct: 0, milestones: [] } },
+  ]) {
+    const res = await request(testApp()).post('/api/v1/finance/configs/quick').set('Authorization', `Bearer ${token}`).send(body);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+  }
+}
+
+/** Phí sàn của gian hàng qua lệnh tạo nhanh (bước Phí sàn). */
+async function setFee(token: string, shopId: string) {
+  return request(testApp())
+    .post('/api/v1/finance/configs/quick')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ kind: 'fee', shopId, payload: { fixedPct: 14, transactionPct: 6, servicePct: 0, optionalPct: 0, returnFee: 0 } });
+}
+
 async function insertShop(companyId: string, status: 'connecting' | 'active' | 'disconnected') {
   const res = await testPool().query<{ id: string }>(
     `insert into channel.shops (company_id, platform, external_shop_id, shop_name, status, order_cutoff_at, disconnected_at)
@@ -50,7 +69,7 @@ async function insertOpening(companyId: string, shopId: string, status: 'draft' 
 }
 
 describe('GET /onboarding', () => {
-  it('công ty mới: 7 mục bắt buộc rồi 3 mục tuỳ chọn, chưa xong mục nào, 0/7, ép vào wizard', async () => {
+  it('công ty mới: 8 mục bắt buộc rồi 3 mục tuỳ chọn, chưa xong mục nào, 0/7, ép vào wizard', async () => {
     // Đăng ký thật để Báo cáo tắt (Documents/27 US-CT-12 ca 1); helper mặc định bật.
     const { ceo } = await createCompany({ optionalModules: ['purchasing'] });
     const res = await get(ceo.token);
@@ -61,6 +80,7 @@ describe('GET /onboarding', () => {
       'link_skus',
       'assign_groups',
       'stock_sync',
+      'fee_config',
       'order_cutoff',
       'opening_stock',
       'first_product',
@@ -75,16 +95,18 @@ describe('GET /onboarding', () => {
     ]);
     expect(res.body).toMatchObject({
       done: 0,
-      total: 7,
+      total: 8,
       completedAt: null,
       next: { key: 'company_profile', mine: true },
       mustWizard: true,
     });
   });
 
-  it('khai địa chỉ công ty, tạo link mời, thêm sản phẩm: các mục tự đánh dấu xong; lưu trữ hết sản phẩm thì mục quay lại chưa xong', async () => {
+  it('khai địa chỉ công ty và thuế, tạo link mời, thêm sản phẩm: các mục tự đánh dấu xong; lưu trữ hết sản phẩm thì mục quay lại chưa xong', async () => {
     const { companyId, ceo } = await newCompany();
     await fillProfile(ceo.token);
+    expect(itemOf((await get(ceo.token)).body, 'company_profile')).toMatchObject({ done: false });
+    await setTax(ceo.token);
     const invite = await request(testApp())
       .post('/api/v1/identity/invitations')
       .set('Authorization', `Bearer ${ceo.token}`)
@@ -96,7 +118,7 @@ describe('GET /onboarding', () => {
     expect(itemOf(res.body, 'company_profile')).toMatchObject({ done: true });
     expect(itemOf(res.body, 'invite_staff')).toMatchObject({ done: true });
     expect(itemOf(res.body, 'first_product')).toMatchObject({ done: true });
-    expect(res.body).toMatchObject({ done: 1, total: 7, next: { key: 'connect_shop', mine: true } });
+    expect(res.body).toMatchObject({ done: 1, total: 8, next: { key: 'connect_shop', mine: true } });
 
     await testPool().query(
       "update product.product_variants set business_status = 'archived', archived_at = now() where id = $1",
@@ -112,8 +134,8 @@ describe('GET /onboarding', () => {
 
     const shopId = await insertShop(companyId, 'connecting');
     const before = (await get(ceo.token)).body;
-    expect(itemOf(before, 'connect_shop')).toMatchObject({ done: true });
-    for (const key of ['link_skus', 'assign_groups', 'stock_sync', 'order_cutoff']) {
+    expect(itemOf(before, 'connect_shop')).toMatchObject({ done: true, ref: { type: 'shop', id: shopId } });
+    for (const key of ['link_skus', 'assign_groups', 'stock_sync', 'fee_config', 'order_cutoff']) {
       expect(itemOf(before, key)).toMatchObject({ done: false, ref: { type: 'shop', id: shopId } });
     }
 
@@ -135,9 +157,39 @@ describe('GET /onboarding', () => {
 
     await testPool().query("update channel.shops set status = 'active', order_cutoff_at = now() where id = $1", [shopId]);
     const after = (await get(ceo.token)).body;
-    for (const key of ['link_skus', 'assign_groups', 'stock_sync', 'order_cutoff']) {
+    for (const key of ['link_skus', 'assign_groups', 'stock_sync', 'fee_config', 'order_cutoff']) {
       expect(itemOf(after, key)).toMatchObject({ done: true, ref: null });
     }
+  });
+
+  it('phí sàn: CEO lưu ở bước Phí sàn thì áp dụng ngay, bước xong; Admin không thấy bước, không bị đưa vào wizard', async () => {
+    const { companyId, ceo } = await newCompany();
+    await fillProfile(ceo.token);
+    await setTax(ceo.token);
+    const shopId = await insertShop(companyId, 'connecting');
+    const at = new Date().toISOString();
+    const draft = {
+      decisions: [],
+      createGroups: [],
+      openingStock: null,
+      returnWindowDays: null,
+      baseline: [],
+      confirmed: { link_skus: at, assign_groups: at, stock_sync: at },
+    };
+    await testPool().query('update channel.shops set setup_draft = $2, setup_draft_version = 1 where id = $1', [shopId, draft]);
+    expect((await get(ceo.token)).body).toMatchObject({ next: { key: 'fee_config', mine: true }, mustWizard: true });
+
+    const admin = await addMember(companyId, 'admin');
+    const byAdmin = (await get(admin.token)).body;
+    expect(itemOf(byAdmin, 'fee_config')).toBeUndefined();
+    expect(itemOf(byAdmin, 'company_profile')).toBeUndefined();
+    expect(byAdmin).toMatchObject({ next: { key: 'fee_config', mine: false }, mustWizard: false });
+
+    const saved = await setFee(ceo.token, shopId);
+    expect([saved.status, saved.body.status]).toEqual([201, 'active']);
+    const done = (await get(ceo.token)).body;
+    expect(itemOf(done, 'fee_config')).toMatchObject({ done: true, ref: { type: 'shop', id: shopId } });
+    expect(done.next).toMatchObject({ key: 'order_cutoff' });
   });
 
   it('tồn đầu kỳ: phiếu đầu kỳ nháp thì chưa xong, trỏ tới phiếu; ghi sổ thì xong', async () => {
@@ -193,6 +245,7 @@ describe('GET /onboarding', () => {
   it('phiếu đầu kỳ chờ duyệt: next là opening_stock, mine theo quyền duyệt phiếu', async () => {
     const { companyId, ceo } = await newCompany();
     await fillProfile(ceo.token);
+    await setTax(ceo.token);
     const shopId = await insertShop(companyId, 'active');
     await insertOpening(companyId, shopId, 'pending');
     const kho = await addMember(companyId, 'warehouse');
@@ -259,10 +312,11 @@ describe('GET /onboarding', () => {
 });
 
 describe('POST /onboarding/complete', () => {
-  /** Công ty làm xong mọi mục bắt buộc: hồ sơ, một gian hàng đã thiết lập, phiếu đầu kỳ đã ghi sổ. */
+  /** Công ty làm xong mọi mục bắt buộc: hồ sơ và thuế, một gian hàng đã thiết lập, phiếu đầu kỳ đã ghi sổ. */
   async function finished() {
     const c = await newCompany();
     await fillProfile(c.ceo.token);
+    await setTax(c.ceo.token);
     const shopId = await insertShop(c.companyId, 'active');
     await insertOpening(c.companyId, shopId, 'posted');
     return c;
@@ -280,7 +334,17 @@ describe('POST /onboarding/complete', () => {
     await fillProfile(ceo.token);
     const res = await complete(ceo.token);
     expect([res.status, res.body.code]).toEqual([409, 'onboarding_incomplete']);
-    expect(res.body.missing).toEqual(['connect_shop', 'link_skus', 'assign_groups', 'stock_sync', 'order_cutoff', 'opening_stock']);
+    // Có địa chỉ mà chưa có thuế: hồ sơ công ty vẫn thiếu (đổi 09/12/2026).
+    expect(res.body.missing).toEqual([
+      'company_profile',
+      'connect_shop',
+      'link_skus',
+      'assign_groups',
+      'stock_sync',
+      'fee_config',
+      'order_cutoff',
+      'opening_stock',
+    ]);
     expect((await get(ceo.token)).body.completedAt).toBeNull();
     expect(await audits(companyId)).toBe(0);
   });
