@@ -65,6 +65,7 @@ import {
   MatchPreviewQuery,
   RemoteSkuList,
   RemoteSkusQuery,
+  OneOrderPullResult,
   OrderPullResult,
   PushBody,
   PushPreview,
@@ -847,6 +848,23 @@ export function registerChannelOpenApi(registry: OpenAPIRegistry): void {
     security: bearer,
     request: { params: ShopParams },
     responses: { 200: { description: 'Tóm tắt', ...json(OrderPullResult) }, ...onShop },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: '/orders/:id/pull',
+    summary: 'Kéo lại một đơn sàn ngay (#611)',
+    description:
+      'Cần `channel.shop.sync`. `id` là id đơn trong app. Gọi chi tiết đơn và hành trình kiện từ sàn bất kể `updated_at` đã lưu, cập nhật đơn và kiện như vòng kéo đơn. Không đổi mốc kéo đơn của gian hàng, không xét mốc thiết lập.',
+    security: bearer,
+    request: { params: ShopParams },
+    responses: {
+      200: { description: 'Kết quả', ...json(OneOrderPullResult) },
+      ...auth,
+      404: problemResponse('`not_found`: đơn không có hoặc của công ty khác'),
+      409: problemResponse('`shop_not_connected`; `marketplace_rejected` kèm `platformCode`, `platformMessage`'),
+      422: problemResponse('`order_not_from_marketplace`: đơn không đến từ sàn (tạo trong app, từ tin nhắn); `marketplace_unsupported`'),
+      503: problemResponse('`marketplace_unavailable`: sàn lỗi tạm, thử lại'),
+    },
   });
   registry.registerPath({
     method: 'post',

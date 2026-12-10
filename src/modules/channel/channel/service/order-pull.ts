@@ -3,12 +3,13 @@
 // dịch. Gọi sàn ngoài giao dịch. Mốc tới đơn cuối đã xong nhưng không qua `safeUntil` adapter báo; lỗi giữa chừng thì
 // dừng, lần sau làm tiếp. Lịch, thử lại, một việc mỗi gian hàng: hàng `channel.order_pull` (#102, `shop-jobs.ts`).
 import { sendJob } from '../../../core/index.ts';
-import { ingestMarketplaceOrder } from '../../../order/index.ts';
+import { getOrderForPayment, ingestMarketplaceOrder } from '../../../order/index.ts';
 import { env } from '../../../../shared/config/env.ts';
 import { logger } from '../../../../shared/logger.ts';
 import { withCompany } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
-import { advanceOrderCursor, findRawOrderTimes, saveRawOrder, variantsBySellerSku } from '../repository/raw-orders.ts';
+import { isUuid } from '../../../../shared/uuid.ts';
+import { advanceOrderCursor, findRawOrderRef, findRawOrderTimes, saveRawOrder, variantsBySellerSku } from '../repository/raw-orders.ts';
 import {
   MarketplaceError,
   type MarketplaceAdapter,
@@ -182,6 +183,29 @@ export async function pullShopOrders(companyId: string, shopId: string): Promise
   }
   if (complete) await markPulled(companyId, shop, startedAt, wasStale);
   return result;
+}
+
+/**
+ * Kéo lại một đơn sàn ngay (#611, Documents/21 "Lấy đơn"): nút "Đồng bộ đơn" ở chi tiết đơn và chi tiết kiện. Gọi chi
+ * tiết đơn bất kể `updated_at` đã lưu (lượt theo gian hàng bỏ đơn không đổi), đi cùng đường `ingestRemote` (hành trình
+ * kiện, khoá gian hàng, bản gốc). Không đổi `last_order_sync_at`, không xét `order_cutoff_at`: đơn đã có trong app.
+ */
+export async function pullOneOrder(companyId: string, orderId: string): Promise<{ updated: boolean }> {
+  const notFound = () => new AppError(404, 'not_found', 'Không tìm thấy đơn hàng');
+  if (!isUuid(orderId)) throw notFound();
+  const ref = await withCompany(companyId, () => findRawOrderRef(orderId));
+  if (!ref) {
+    const order = await withCompany(companyId, () => getOrderForPayment(orderId));
+    if (order && order.source !== 'marketplace') throw new AppError(422, 'order_not_from_marketplace', 'Đơn không đến từ sàn, không có gì để đồng bộ');
+    throw notFound();
+  }
+  const { adapter, accessToken } = await withCompany(companyId, () => shopSession(ref.shopId));
+  if (!adapter.getOrder) throw new AppError(422, 'marketplace_unsupported', 'Sàn này chưa hỗ trợ kéo đơn');
+  const session = { companyId, shopId: ref.shopId, adapter, accessToken };
+  const remote = await onMarketplace(() => adapter.getOrder!(accessToken, ref.externalOrderId));
+  const result: PullResult = { pulled: 0, created: 0, updated: 0 };
+  await ingestRemote(session, remote, result);
+  return { updated: result.created + result.updated > 0 };
 }
 
 /**

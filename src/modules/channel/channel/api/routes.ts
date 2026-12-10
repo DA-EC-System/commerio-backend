@@ -28,7 +28,7 @@ import { linkSkus } from '../service/sku-links.ts';
 import { putSetupDraft } from '../service/setup-draft.ts';
 import { resolveOutsideChange } from '../service/outside-change.ts';
 import { recreateOpeningStocktake } from '../service/opening-stocktake.ts';
-import { pullShopOrders } from '../service/order-pull.ts';
+import { pullOneOrder, pullShopOrders } from '../service/order-pull.ts';
 import { RemoteSkusRetryLater } from '../service/remote-skus.ts';
 import { acknowledgeRemoteTitle } from '../service/remote-title.ts';
 import { productPort } from '../service/product-port.ts';
@@ -459,6 +459,12 @@ export function channelRouter(ctx: ModuleContext): Router {
   router.post('/shops/:id/orders/pull', ctx.authorize('channel.shop.sync'), validate({ params: ShopParams }), async (_req, res) => {
     const { id } = validated<typeof ShopParams>(res, 'params');
     res.json(await pullShopOrders(getAuth(res).companyId!, id));
+  });
+
+  // Kéo lại một đơn đang xem ở chi tiết đơn, chi tiết kiện (#611).
+  router.post('/orders/:id/pull', ctx.authorize('channel.shop.sync'), validate({ params: ShopParams }), async (_req, res) => {
+    const { id } = validated<typeof ShopParams>(res, 'params');
+    res.json(await pullOneOrder(getAuth(res).companyId!, id));
   });
 
   // 429 `remote_skus_retry_later` mang số giây chờ: đặt header `Retry-After` (review #309 vòng 4 B2).

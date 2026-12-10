@@ -1142,6 +1142,13 @@ export const OrderPullResult = z
   .strict()
   .meta({ id: 'OrderPullResult' });
 
+export const OneOrderPullResult = z
+  .object({
+    updated: z.boolean().meta({ description: '`true` khi đơn đổi trạng thái, cờ hoặc kiện sau lần kéo này' }),
+  })
+  .strict()
+  .meta({ id: 'OneOrderPullResult' });
+
 // Thiết lập lần đầu (§18.2). Mốc kéo đơn do BE đặt là lúc gọi; FE cũ còn gửi `orderCutoffAt` thì khoá lạ bị bỏ (không `.strict()`).
 export const SetupBody = z
   .object({
