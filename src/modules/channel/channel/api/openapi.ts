@@ -862,7 +862,7 @@ export function registerChannelOpenApi(registry: OpenAPIRegistry): void {
       ...auth,
       404: problemResponse('`not_found`: đơn không có hoặc của công ty khác'),
       409: problemResponse('`shop_not_connected`; `marketplace_rejected` kèm `platformCode`, `platformMessage`'),
-      422: problemResponse('`order_not_from_marketplace`: đơn tạo trong app; `marketplace_unsupported`'),
+      422: problemResponse('`order_not_from_marketplace`: đơn không đến từ sàn (tạo trong app, từ tin nhắn); `marketplace_unsupported`'),
       503: problemResponse('`marketplace_unavailable`: sàn lỗi tạm, thử lại'),
     },
   });

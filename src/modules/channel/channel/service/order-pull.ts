@@ -196,7 +196,7 @@ export async function pullOneOrder(companyId: string, orderId: string): Promise<
   const ref = await withCompany(companyId, () => findRawOrderRef(orderId));
   if (!ref) {
     const order = await withCompany(companyId, () => getOrderForPayment(orderId));
-    if (order?.source === 'manual') throw new AppError(422, 'order_not_from_marketplace', 'Đơn tạo trong app, không có trên sàn để đồng bộ');
+    if (order && order.source !== 'marketplace') throw new AppError(422, 'order_not_from_marketplace', 'Đơn không đến từ sàn, không có gì để đồng bộ');
     throw notFound();
   }
   const { adapter, accessToken } = await withCompany(companyId, () => shopSession(ref.shopId));
