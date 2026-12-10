@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OrderPullResult } from '#src/modules/channel/channel/api/schemas.ts';
+import { OneOrderPullResult, OrderPullResult } from '#src/modules/channel/channel/api/schemas.ts';
 import {
   MarketplaceError,
   type RemoteOrder,
@@ -21,6 +21,7 @@ import { testApp } from '../../helpers/http.ts';
 import { setModuleEnabled } from '../../helpers/state.ts';
 import { fakeAdapter } from './helpers.ts';
 import { noLineInfo, noOrderInfo, noShipping } from '../../order/sales/helpers.ts';
+import { seedPackage } from '../../order/fulfillment/helpers.ts';
 
 const cutoff = new Date('2026-10-20T00:00:00Z');
 const at = (iso: string) => new Date(iso);
@@ -680,5 +681,79 @@ describe('đơn xuất từ kho sàn app không quản (#430)', () => {
       [shopId],
     );
     expect(rows.map((r) => r.id).sort()).toEqual(['W2', 'raw:W2'].sort());
+  });
+});
+
+describe('kéo lại một đơn (#611)', () => {
+  const pullOne = (orderId: string, token?: string) => auth(app().post(`/api/v1/channel/orders/${orderId}/pull`), token);
+  const orderIdOf = async (externalOrderId: string) =>
+    (await testPool().query(`select id from "order".orders where shop_id = $1 and external_order_id = $2`, [shopId, externalOrderId])).rows[0].id as string;
+  const rawStatusOf = async (externalOrderId: string) =>
+    (await testPool().query(`select external_status from channel.raw_orders where shop_id = $1 and external_order_id = $2`, [shopId, externalOrderId])).rows[0]
+      .external_status;
+
+  it('gọi chi tiết đơn dù `updated_at` không đổi, cập nhật kiện; không gọi listOrders, không đổi mốc gian hàng', async () => {
+    seed(remoteOrder('S1', sku, 'pending', at('2026-11-07T01:00:00Z')));
+    expect((await pull()).status).toBe(200);
+    const before = await cursor();
+    // Sàn đổi trạng thái món mà `updated_at` giữ nguyên: lượt theo gian hàng bỏ qua, kéo một đơn thì nhận.
+    details.set('S1', remoteOrder('S1', sku, 'packed', at('2026-11-07T01:00:00Z')));
+    listOrders.mockClear();
+    getOrder.mockClear();
+    const res = await pullOne(await orderIdOf('S1'));
+    expect(res.status).toBe(200);
+    expect(OneOrderPullResult.parse(res.body)).toEqual({ updated: true });
+    expect(getOrder.mock.calls.map((c) => c[1])).toEqual(['S1']);
+    expect(listOrders).not.toHaveBeenCalled();
+    expect(await cursor()).toEqual(before);
+    expect(await rawStatusOf('S1')).toBe('packed');
+  });
+
+  it('sàn không đổi gì: `updated: false`', async () => {
+    seed(remoteOrder('S2', sku, 'pending', at('2026-11-07T02:00:00Z')));
+    expect((await pull()).status).toBe(200);
+    const res = await pullOne(await orderIdOf('S2'));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ updated: false });
+  });
+
+  it('đơn tạo trong app 422 order_not_from_marketplace; id lạ, id sai dạng 404', async () => {
+    const { variantId: v } = await createVariant(company.companyId);
+    const { orderId } = await seedPackage(company.companyId, { status: 'awaiting_pickup', manual: true, orderStatus: 'processing', lines: [{ variantId: v, quantity: 1 }] });
+    const manual = await pullOne(orderId);
+    expect(manual.status).toBe(422);
+    expect(manual.body.type).toMatch(/order_not_from_marketplace$/);
+    expect((await pullOne(randomUUID())).status).toBe(404);
+    expect((await pullOne('khong-phai-uuid')).status).toBe(404);
+    expect(getOrder).not.toHaveBeenCalled();
+  });
+
+  it('đơn của công ty khác 404', async () => {
+    seed(remoteOrder('S3', sku, 'pending', at('2026-11-07T03:00:00Z')));
+    expect((await pull()).status).toBe(200);
+    const other = await createCompany({ optionalModules: [] });
+    const res = await pullOne(await orderIdOf('S3'), other.ceo.token);
+    expect(res.status).toBe(404);
+  });
+
+  it('sàn lỗi tạm 503; gian hàng đã ngắt 409 shop_not_connected; Sale 403', async () => {
+    seed(remoteOrder('S4', sku, 'pending', at('2026-11-07T04:00:00Z')));
+    expect((await pull()).status).toBe(200);
+    const id = await orderIdOf('S4');
+    failOn = 'S4';
+    const down = await pullOne(id);
+    expect(down.status).toBe(503);
+    expect(down.body.type).toMatch(/marketplace_unavailable$/);
+    failOn = null;
+    const sale = await addMember(company.companyId, 'sale');
+    expect((await pullOne(id, sale.token)).status).toBe(403);
+    await testPool().query(`update channel.shops set status = 'disconnected' where id = $1`, [shopId]);
+    try {
+      const res = await pullOne(id);
+      expect(res.status).toBe(409);
+      expect(res.body.type).toMatch(/shop_not_connected$/);
+    } finally {
+      await testPool().query(`update channel.shops set status = 'active' where id = $1`, [shopId]);
+    }
   });
 });

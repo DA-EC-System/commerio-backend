@@ -14,6 +14,16 @@ export async function findRawOrderTimes(shopId: string, externalOrderIds: readon
   return new Map(rows.filter((r) => r.at).map((r) => [r.id, r.at!]));
 }
 
+/** Gian hàng và mã đơn sàn của một đơn trong app (#611); đơn tạo trong app không có dòng nào. */
+export async function findRawOrderRef(orderId: string): Promise<{ shopId: string; externalOrderId: string } | null> {
+  const [row] = await getDb()
+    .select({ shopId: rawOrders.shopId, externalOrderId: rawOrders.externalOrderId })
+    .from(rawOrders)
+    .where(eq(rawOrders.orderId, orderId))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function saveRawOrder(input: {
   shopId: string;
   orderId: string;
