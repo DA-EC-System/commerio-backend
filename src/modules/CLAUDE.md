@@ -40,7 +40,7 @@ Import giữa module (dependency-cruiser kiểm):
 | `order` | `sales` | Đơn (4 trạng thái), kênh nguồn, hồ sơ khách hàng, yêu cầu trả | |
 | | `fulfillment` | Kiện (giữ hàng, đóng gói, bàn giao, giao, hoàn), hàng trả không khớp, giá vốn theo đơn | Mỗi lần chuyển trạng thái ghi `core.state_transitions` |
 | `finance` | `payment` | Mã thanh toán, giao dịch, cấu hình cổng | VNPay, MoMo, ZaloPay, VietQR, chỉ sandbox |
-| | `finance` | Hoá đơn, phiếu thu, phiếu chi, khoản thu chưa khớp, sổ tiền theo đơn, trạng thái tiền của đơn, đối soát, phiên bản cấu hình phí và thuế | Chứng từ đã ghi sổ không sửa, chỉ lập phiếu đảo; sổ tiền chỉ thêm |
+| | `finance` | Phiếu thu, hoá đơn nhà cung cấp, khoản thu chưa khớp, sổ tiền theo đơn, trạng thái tiền của đơn, đối soát, phiên bản cấu hình phí và thuế | Chứng từ đã ghi sổ không sửa, chỉ lập phiếu đảo; sổ tiền chỉ thêm |
 | `channel` | `channel` | Gian hàng sàn, token, listing kiêm ghép SKU, lần tính giá theo sàn, dữ liệu gốc sàn | Chỉ đọc số tồn khả dụng, không đổi tồn |
 | | `inbox` | Hội thoại, tin nhắn, nhãn, ghi chú | |
 | `insight` | `report` | Không có bảng (`daily_channel_summary` xoá ở #333) | Số liệu Tổng quan gom thẳng sổ tiền qua `finance.getDailyLedgerFigures` mỗi lần gọi (#333, Documents/21 §21.5) |

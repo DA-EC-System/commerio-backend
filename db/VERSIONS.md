@@ -3,7 +3,23 @@
 <!-- Sinh tự động bởi `npm run db:docs` từ db/migrations. Không sửa tay. -->
 
 `V<n>` là migration thứ n trong `db/migrations/meta/_journal.json`. Số không đổi sau khi merge vào `main`; migration của nhánh chưa merge mang số tạm, `npm run db:regen` có thể đẩy số lên.
-Mới nhất: **V164**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+Mới nhất: **V166**. Schema hiện tại: [SCHEMA.md](SCHEMA.md).
+
+## V166 · 24/12/2026 · bo-bang-cot-da-bo
+
+`db/migrations/20261224082357_bo-bang-cot-da-bo.sql` · sinh từ schema
+
+- − bảng `channel.webhook_events`
+- − 3 bảng `finance`: payment_vouchers, sales_invoice_lines, sales_invoices
+- `finance.ledger_entries`: − cột `replaces_entry_id`; − khoá ngoại `ledger_entries_replaces_entry_id_ledger_entries_id_fk`; − index `ledger_entries_replaces_uq`; − check `ledger_entries_actual_replaces`
+- − 2 enum `finance`: invoice_status, voucher_purpose
+
+## V165 · 24/12/2026 · kiem-cap-thay-so-tien
+
+`db/migrations/20261224081828_kiem-cap-thay-so-tien.sql` · viết tay
+
+- viết tay
+- Migration kế bỏ `finance.ledger_entries.replaces_entry_id`: cặp thay phải đã nằm ở `ledger_replacements` (#231).
 
 ## V164 · 09/12/2026 · kiem-ban-duoc-gian-hang
 
