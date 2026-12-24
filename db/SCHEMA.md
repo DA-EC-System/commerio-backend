@@ -2,7 +2,7 @@
 
 <!-- Sinh tự động bởi `npm run db:docs`. Không sửa tay: sửa comment trong schema.ts (hoặc scripts/db/lib/schema-refs.ts) rồi chạy lại lệnh. -->
 
-Phiên bản **V164** (`20261209151929_kiem-ban-duoc-gian-hang`): 106 bảng trong 6 schema, 96 khoá ngoại, 84 cột tham chiếu không có khoá ngoại. Lịch sử từng phiên bản: [VERSIONS.md](VERSIONS.md).
+Phiên bản **V166** (`20261224082357_bo-bang-cot-da-bo`): 102 bảng trong 6 schema, 89 khoá ngoại, 80 cột tham chiếu không có khoá ngoại. Lịch sử từng phiên bản: [VERSIONS.md](VERSIONS.md).
 
 Nguồn: snapshot của migration mới nhất, comment trong `src/modules/<lớn>/<con>/repository/schema.ts`, khoá ngoại, trigger, index, EXCLUDE viết tay trong migration. Cột, kiểu, ràng buộc, quan hệ của từng bảng ở `db/schema/<schema>.md`.
 
@@ -17,11 +17,7 @@ Nguồn: snapshot của migration mới nhất, comment trong `src/modules/<lớ
 
 ## Đã bỏ
 
-- `finance.ledger_entries.replaces_entry_id` (cột): Cặp thay ước tính đã chép sang `ledger_replacements` (#231), cột này không ghi nữa.
-- `finance.payment_vouchers` (bảng): Gỡ ở #235: không còn code ghi, chưa drop. Xoá shop vẫn đếm dòng cũ (`shop-purge.ts`).
-- `finance.sales_invoice_lines` (bảng): Gỡ ở #235 cùng `sales_invoices`: không còn code ghi, chưa drop.
-- `finance.sales_invoices` (bảng): Gỡ ở #235: không còn code ghi, chưa drop. Xoá shop vẫn đếm dòng cũ (`shop-purge.ts`).
-- `channel.webhook_events` (bảng): Không dùng: MVP không nhận push của sàn (#133, #135), kéo định kỳ là đường nhận đơn duy nhất. Xoá ở migration sau.
+Không có.
 
 ## `core` · Lõi · lớp 1 · 17 bảng
 
@@ -94,7 +90,7 @@ Chi tiết: [schema/order.md](schema/order.md)
 - `order.unmatched_return_parcel_lines` (fulfillment): Dòng hàng của kiện trả không khớp: số kho quét lúc nhận, chỉ món đã rõ SKU (Documents/19, Documents/21 §20).
 - `order.unmatched_return_parcels` (fulfillment): Kiện hàng trả quét được mà không khớp yêu cầu trả nào; hàng nằm ở chờ xử lý tới khi gắn hoặc bỏ (Documents/21 mục 20).
 
-## `finance` · Tài chính · lớp 4 · 22 bảng
+## `finance` · Tài chính · lớp 4 · 19 bảng
 
 Chi tiết: [schema/finance.md](schema/finance.md)
 
@@ -110,10 +106,7 @@ Chi tiết: [schema/finance.md](schema/finance.md)
 - `finance.order_settlements` (finance): Một dòng mỗi đơn sàn.
 - `finance.payment_links` (payment): Mã thanh toán.
 - `finance.payment_transactions` (payment): Giao dịch cổng báo về, ghi một lần (19-D19).
-- `finance.payment_vouchers` (finance) **đã bỏ**: Phiếu chi: nháp → ghi sổ → (đảo).
 - `finance.receipts` (finance): Phiếu thu, không có nháp.
-- `finance.sales_invoice_lines` (finance) **đã bỏ**: Dòng hoá đơn: chép từ dòng đơn; dòng của hoá đơn đảo mang số âm.
-- `finance.sales_invoices` (finance) **đã bỏ**: Hoá đơn bán, tự sinh khi xuất kho.
 - `finance.settlement_batches` (finance): Một lần kéo quyết toán của một gian hàng, bằng API hoặc file khi gian hàng đã ngắt.
 - `finance.settlement_lines` (finance): Dòng đối soát, một dòng mỗi giao dịch của bảng kê; chạy lại đối soát không sinh trùng nhờ `external_transaction_id`.
 - `finance.settlement_statements` (finance): Bảng kê thanh toán của sàn; `shop_id` trỏ channel, `payment_status` giữ nguyên chữ của sàn (PAID, PROCESSING…).
@@ -121,7 +114,7 @@ Chi tiết: [schema/finance.md](schema/finance.md)
 - `finance.unmatched_receipts` (finance): Tiền về không gán được vào đơn (không có mã, lệch tiền, đơn đã huỷ); gán hoặc hoàn sau (UC-PF-07).
 - `finance.webhook_events` (payment): Webhook cổng đã nhận (sau khi kiểm chữ ký), chống xử lý lặp.
 
-## `channel` · Kênh bán · lớp 5 · 25 bảng
+## `channel` · Kênh bán · lớp 5 · 24 bảng
 
 Chi tiết: [schema/channel.md](schema/channel.md)
 
@@ -149,7 +142,6 @@ Chi tiết: [schema/channel.md](schema/channel.md)
 - `channel.spec_field_mappings` (channel): Ánh xạ một thông số của công ty (`catalog.spec_fields`, uuid thường) sang attribute của một sàn (#509, Documents/19 mục 3.3, 21 §18.8.1).
 - `channel.spec_option_mappings` (channel): Ánh xạ một lựa chọn của thông số sang lựa chọn chuẩn của sàn, theo đúng mã attribute (#509).
 - `channel.tags` (inbox)
-- `channel.webhook_events` (channel) **đã bỏ**: Webhook sàn đã nhận, chống xử lý lặp theo `notification_id`.
 
 ## `insight` · Phân tích · lớp 5 · 3 bảng
 
