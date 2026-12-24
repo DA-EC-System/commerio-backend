@@ -9,7 +9,7 @@ export interface FinanceDataCounts {
   settlementStatements: number;
   settlementBatches: number;
   orderSettlements: number;
-  /** Hoá đơn, phiếu thu, phiếu chi của đơn gian hàng. */
+  /** Phiếu thu của đơn gian hàng. */
   documents: number;
   /** Trạng thái tiền, mã thanh toán, giao dịch cổng của đơn gian hàng. */
   payments: number;
