@@ -1,18 +1,27 @@
 import { execFile } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import net from 'node:net';
 import { promisify } from 'node:util';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 
 const run = promisify(execFile);
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as net.AddressInfo;
-      server.close(() => resolve(port));
+/**
+ * Cổng ứng viên cho Kafka: ngẫu nhiên trong 20000–29999, chưa ai nghe trên máy test. Không xin cổng 0 của hệ điều hành:
+ * Docker bind cổng trong network namespace của dockerd (với Docker Desktop là máy ảo Linux), ở đó mỗi kết nối từ test
+ * vào cổng đã publish (pool PostgreSQL, Kafka) chiếm một cổng tạm 32768–60999 và giữ thêm 60 s sau khi đóng. Dải ấy
+ * trùng dải cổng 0 của Windows, macOS (49152–65535), nên cổng "trống" ở máy test vẫn có thể đang bị giữ ở chỗ Docker
+ * bind. Dưới 32768 không hệ điều hành nào tự cấp, nên cổng còn trống cả khi `docker start` bind lại sau `pause()`.
+ */
+async function candidatePort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(20_000, 30_000);
+    const free = await new Promise<boolean>((resolve) => {
+      const server = net.createServer().once('error', () => resolve(false));
+      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
     });
-    server.on('error', reject);
-  });
+    if (free) return port;
+  }
 }
 
 export interface TestKafka {
@@ -24,12 +33,23 @@ export interface TestKafka {
 }
 
 /**
- * Kafka riêng cho một file test, cùng ảnh và cấu hình KRaft với deploy/compose.yaml. Cổng host cố định (lấy cổng
- * trống) vì broker phải quảng bá đúng địa chỉ máy test, và để `docker stop`/`start` giữ nguyên địa chỉ.
+ * Kafka riêng cho một file test, cùng ảnh và cấu hình KRaft với deploy/compose.yaml. Cổng host cố định (chọn trước
+ * khi chạy) vì broker phải quảng bá đúng địa chỉ máy test, và để `docker stop`/`start` giữ nguyên địa chỉ.
  * `@testcontainers/kafka` chỉ nhận ảnh confluentinc/cp-kafka nên không dùng (plan #38 A10).
  */
 export async function startKafka(): Promise<TestKafka> {
-  const port = await freePort();
+  for (let attempt = 1; ; attempt++) {
+    const port = await candidatePort();
+    try {
+      return await startKafkaOn(port);
+    } catch (error) {
+      // Chỉ Docker biết cổng có trống ở chỗ nó bind hay không: cổng đã có chủ thì thử cổng khác.
+      if (attempt === 3 || !/address already in use|port is already allocated/.test(String(error))) throw error;
+    }
+  }
+}
+
+async function startKafkaOn(port: number): Promise<TestKafka> {
   const container: StartedTestContainer = await new GenericContainer('apache/kafka:4.1.0')
     .withExposedPorts({ container: 9092, host: port })
     .withEnvironment({
