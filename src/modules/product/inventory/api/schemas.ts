@@ -40,16 +40,15 @@ export const StockListQuery = z.object({
     .optional(),
 });
 
+const minQty = z
+  .number('Ngưỡng là số nguyên không âm')
+  .int('Ngưỡng là số nguyên không âm')
+  .min(0, 'Ngưỡng là số nguyên không âm')
+  .max(MAX_QTY, 'Ngưỡng là số nguyên không âm')
+  .nullable();
+
 export const ReorderRuleBody = z
-  .object({
-    minQty: z
-      .number('Ngưỡng là số nguyên không âm')
-      .int('Ngưỡng là số nguyên không âm')
-      .min(0, 'Ngưỡng là số nguyên không âm')
-      .max(MAX_QTY, 'Ngưỡng là số nguyên không âm')
-      .nullable(),
-    version,
-  })
+  .object({ minQty, version })
   .meta({ id: 'ReorderRuleRequest', description: '`minQty: null` là bỏ ngưỡng; `version` là `reorderVersion` (0 khi chưa có)' });
 
 // ---------- Response (chỉ để khai Swagger; dữ liệu dựng ở service) ----------
@@ -182,7 +181,13 @@ export const DocUpdateBody = z.object({
   lines: z.array(DocLineInput),
   version,
 });
-export const DocActionBody = z.object({ version, reason: z.string().trim().max(500, 'Lý do tối đa 500 ký tự').optional() });
+// Ngưỡng tồn lưu cùng giao dịch ghi sổ phiếu đầu kỳ; `version` là `reorderVersion` của dòng phiếu
+const thresholds = z
+  .array(z.object({ variantId: z.uuid('Biến thể không hợp lệ'), minQty, version }))
+  .optional()
+  .meta({ description: 'Chỉ dùng khi phiếu kiểm kê đầu kỳ ghi sổ (`confirm`, `approve`), cần `inventory.reorder.manage`; còn lại bỏ qua' });
+export const DocActionBody = z.object({ version, reason: z.string().trim().max(500, 'Lý do tối đa 500 ký tự').optional(), thresholds });
+export const DocConfirmBody = z.object({ version, thresholds });
 export const DocDecideBody = z.object({
   decision: z.enum(['restock', 'supplier_return'], 'Chọn nhập lại tồn hoặc trả NCC'),
   version,
@@ -236,6 +241,8 @@ const StockDocLine = z.object({
     .nullable()
     .optional()
     .meta({ description: 'Kiểm kê đầu kỳ: nguồn số đếm; `null` khi chưa đếm hoặc phiếu khác' }),
+  minQty: z.int().nullable().optional().meta({ description: 'Chỉ kiểm kê đầu kỳ: ngưỡng tồn đang đặt của SKU, không thuộc phiếu' }),
+  reorderVersion: z.int().optional().meta({ description: 'Chỉ kiểm kê đầu kỳ: version để đặt `minQty`, như `StockLevel.reorderVersion`' }),
   expected: z.int().optional(),
   resell: z.int().optional(),
   damaged: z.int().optional(),
@@ -257,6 +264,10 @@ export const StockDoc = StockDocSummary.extend({
   followUps: z.array(DocRef),
   rejectDecision: z.enum(['restock', 'supplier_return']).nullable(),
   needsDecision: z.boolean(),
+  thresholdErrors: z
+    .array(z.object({ variantId: z.uuid(), code: z.literal('version_conflict') }))
+    .optional()
+    .meta({ description: 'Có khi request ghi sổ gửi `thresholds`: SKU chưa lưu được ngưỡng vì ngưỡng vừa bị người khác đổi; tồn vẫn ghi sổ' }),
 }).meta({ id: 'StockDoc' });
 
 export const StockDocPage = z

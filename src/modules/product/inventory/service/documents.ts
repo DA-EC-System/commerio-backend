@@ -34,8 +34,10 @@ import {
   updateDoc,
 } from '../repository/documents.ts';
 import { DOC_AUDIT_ENTITY, DOC_ENTITY, detail, platformStockOf, summaries, supplierReturnPort } from './document-views.ts';
-import { InsufficientStock, applyMoves, type Move } from './posting.ts';
+import { InsufficientStock, applyMoves, lockLevels, type Move } from './posting.ts';
 import { lockedOf, stockOf } from './port.ts';
+import { writeReorderRule } from './stock.ts';
+import { recheckThresholds } from './thresholds.ts';
 import { notFound, type Viewer } from './views.ts';
 
 export interface DocActor extends Viewer {
@@ -454,20 +456,72 @@ function assertOpeningCosts(lines: readonly DocLineRow[]) {
   if (Object.keys(errors).length) throw invalid(errors);
 }
 
-export function actOnDocument(actor: DocActor, id: string, action: DocAction, input: { version: number; reason?: string | undefined }) {
+/** Ngưỡng tồn gửi kèm lúc ghi sổ phiếu đầu kỳ; `version` là `reorderVersion` của SKU. */
+export interface ThresholdInput {
+  variantId: string;
+  minQty: number | null;
+  version: number;
+}
+
+/**
+ * Đặt ngưỡng tồn cùng giao dịch ghi sổ phiếu đầu kỳ. Chạy **trước** khi ghi sổ vì ghi sổ tăng `version` của dòng tồn; khoá
+ * đủ dòng tồn của phiếu theo thứ tự của lõi để không deadlock. SKU có ngưỡng vừa bị người khác đổi thì bỏ qua và trả trong
+ * `stale`: ngưỡng không chặn việc ghi sổ tồn. Bên gọi xét lại cảnh báo cho `changed` sau khi ghi sổ.
+ */
+async function setOpeningThresholds(actor: DocActor, lines: readonly DocLineRow[], input: readonly ThresholdInput[]) {
+  if (!input.length) return { changed: [], stale: [] };
+  if (!actor.permissions.includes('inventory.reorder.manage')) throw new AppError(403, 'forbidden', 'Bạn không có quyền đặt ngưỡng tồn');
+  const own = new Set(lines.map((l) => l.variantId));
+  const seen = new Set<string>();
+  const errors: Errors = {};
+  input.forEach((t, i) => {
+    if (!own.has(t.variantId)) errors[`thresholds.${i}.variantId`] = 'SKU không có trên phiếu';
+    else if (seen.has(t.variantId)) errors[`thresholds.${i}.variantId`] = 'Biến thể bị lặp';
+    seen.add(t.variantId);
+  });
+  if (Object.keys(errors).length) throw invalid(errors);
+  const levels = await lockLevels([...own]);
+  const variants = new Map((await getVariants([...seen])).map((v) => [v.id, v]));
+  const changed: string[] = [];
+  const stale: string[] = [];
+  for (const t of input) {
+    const v = variants.get(t.variantId)!;
+    const result = await writeReorderRule(actor, levels.get(t.variantId)!, { ...t, label: `${v.productName} · ${v.sku}` });
+    if (result === 'updated') changed.push(t.variantId);
+    else if (result === 'stale') stale.push(t.variantId);
+  }
+  return { changed, stale };
+}
+
+/**
+ * Một thao tác của máy trạng thái. `confirm` (kiểm kê đầu kỳ): người được tự duyệt ghi sổ thẳng từ nháp, vừa là người lập
+ * vừa là người duyệt, `self_approved`. `thresholds` chỉ dùng khi phiếu đầu kỳ ghi sổ (`confirm`, `approve`), thao tác và
+ * phiếu khác bỏ qua; có gửi thì kết quả kèm `thresholdErrors`.
+ */
+export function actOnDocument(
+  actor: DocActor,
+  id: string,
+  action: DocAction,
+  input: { version: number; reason?: string | undefined; thresholds?: readonly ThresholdInput[] | undefined },
+) {
   return withCompany(actor.companyId, async () => {
     const row = await load(id, 'update');
     if (row.version !== input.version) throw await conflict(row, actor);
     const lines = (await linesOfDocs([row.id])).get(row.id) ?? [];
     const type = row.kind as DocType;
+    if (action === 'confirm' && !row.isOpening) {
+      throw new AppError(409, 'not_opening_stocktake', 'Chỉ phiếu kiểm kê đầu kỳ xác nhận được một bước; phiếu này cần gửi duyệt');
+    }
+    // Xác nhận tồn đầu kỳ: người bấm là người lập, nên bước này luôn xét theo ngoại lệ tự duyệt (25 §11)
+    const createdBy = action === 'confirm' ? actor.accountId : row.createdBy;
     const reason = input.reason?.trim() || null;
     const record = {
-      createdBy: row.createdBy,
+      createdBy,
       lineCount: lines.length,
       missing: missingOf(lines.map((l) => ({ expected: l.expectedQty ?? 0, scanned: l.scannedQty ?? 0 }))),
     };
     // Hỏi `canSelfApprove` chỉ khi người làm là người lập (người quét): lúc đó bước người thứ hai mới xét tự duyệt.
-    const canSelf = row.createdBy === actor.accountId && (await canSelfApprove(actor.accountId));
+    const canSelf = createdBy === actor.accountId && (await canSelfApprove(actor.accountId));
     let result: { to: DocStatus; selfApproved: boolean };
     try {
       result = assertTransition(machineOf(type), row.status, action, { actor, record, reason, canSelfApprove: canSelf });
@@ -489,10 +543,10 @@ export function actOnDocument(actor: DocActor, id: string, action: DocAction, in
     if (action === 'reject') set.statusReason = reason;
     if (type === 'return_inspection' && action === 'submit') Object.assign(set, { claimFlag: true, createdBy: row.createdBy ?? actor.accountId });
     // Kiểm kê đầu kỳ do hệ thống lập: người gửi duyệt (người đếm) thành người lập để xét người thứ hai (25 §11, N9)
-    if (row.isOpening && action === 'submit') set.createdBy = actor.accountId;
+    if (row.isOpening && (action === 'submit' || action === 'confirm')) set.createdBy = actor.accountId;
     if (to === 'posted') {
       Object.assign(set, { postedBy: actor.accountId, postedAt: now });
-      if (action === 'approve') Object.assign(set, { approvedBy: actor.accountId, approvedAt: now, selfApproved });
+      if (action === 'approve' || action === 'confirm') Object.assign(set, { approvedBy: actor.accountId, approvedAt: now, selfApproved });
     }
     const variantIds = [...new Set(lines.map((l) => l.variantId))];
     const locksBefore = type === 'return_inspection' ? new Map<string, number>() : await lockedOf(variantIds);
@@ -500,7 +554,11 @@ export function actOnDocument(actor: DocActor, id: string, action: DocAction, in
     // Đổi trạng thái trước khi ghi sổ: phiếu hết `pending` thì hết tạm khoá, số khả dụng lõi phát ra mới đúng
     const updated = await updateDoc(row.id, row.version, set);
     if (!updated) throw await conflict(row, actor);
+    const thresholds = to === 'posted' && row.isOpening ? input.thresholds : undefined;
+    const rules = await setOpeningThresholds(actor, lines, thresholds ?? []);
     if (to === 'posted') await post(row, lines, actor.accountId, now);
+    // Dòng không lệch tồn thì lõi ghi sổ không xét ngưỡng, nên xét lại mọi SKU vừa đổi ngưỡng
+    await recheckThresholds(rules.changed);
     if (type !== 'return_inspection') await publishLockChanges(variantIds, locksBefore, to === 'posted' ? movesOf(row, lines) : []);
     await recordTransition({
       entityType: DOC_ENTITY,
@@ -513,7 +571,10 @@ export function actOnDocument(actor: DocActor, id: string, action: DocAction, in
       selfApproved,
       audit: { entityType: DOC_AUDIT_ENTITY, code: row.number },
     });
-    return detail(updated, actor);
+    return {
+      ...(await detail(updated, actor)),
+      ...(thresholds && { thresholdErrors: rules.stale.map((variantId) => ({ variantId, code: 'version_conflict' as const })) }),
+    };
   });
 }
 

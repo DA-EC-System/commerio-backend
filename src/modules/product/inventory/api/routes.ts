@@ -8,6 +8,7 @@ import { type InventoryContext, incomingLookupOf, purchaseNumbersOf, type Viewer
 import {
   DocActionBody,
   DocActionParams,
+  DocConfirmBody,
   DocCreateBody,
   DocDecideBody,
   DocListQuery,
@@ -90,6 +91,13 @@ export function inventoryRouter(ctx: InventoryContext): Router {
   router.post('/documents/:id/decide', manage, validate({ params: DocParams, body: DocDecideBody }), async (_req, res) => {
     const { id } = validated<typeof DocParams>(res, 'params');
     res.json(await docs.decideDocument(actor(res), id, validated<typeof DocDecideBody>(res, 'body')));
+  });
+
+  // Xác nhận tồn đầu kỳ: gộp lập và duyệt nên cần cả hai quyền; máy trạng thái xét người được tự duyệt
+  const approve = ctx.authorize('inventory.document.approve');
+  router.post('/documents/:id/confirm', manage, approve, validate({ params: DocParams, body: DocConfirmBody }), async (_req, res) => {
+    const { id } = validated<typeof DocParams>(res, 'params');
+    res.json(await docs.actOnDocument(actor(res), id, 'confirm', validated<typeof DocConfirmBody>(res, 'body')));
   });
 
   router.post('/documents/:id/:action', act, validate({ params: DocActionParams, body: DocActionBody }), async (_req, res) => {
