@@ -280,6 +280,17 @@ describe('remoteSpecAttributes', () => {
     expect(remoteSpecAttributes(leaf, remote)).toEqual({ b: 'Riêng' });
     expect(remoteSpecAttributes(null, remote)).toEqual({});
   });
+
+  it('tổ chức chịu trách nhiệm: sàn ghi khác hồ sơ công ty thì giữ của sàn; giống hoặc không biết hồ sơ thì bỏ', () => {
+    const leaf = [attr({ code: '101489', tier: 'company' }), attr({ code: '101490', tier: 'company' })];
+    const remote = [
+      { code: '101489', values: [{ id: '77', name: 'Hộ kinh doanh Thời trang Sao Mai' }] },
+      { code: '101490', values: [{ id: '78', name: '268 Lý Thường Kiệt' }] },
+    ];
+    expect(remoteSpecAttributes(leaf, remote, { '101489': 'Demo20270101', '101490': '268 Lý Thường Kiệt' })).toEqual({ '101489': 'Hộ kinh doanh Thời trang Sao Mai' });
+    expect(remoteSpecAttributes(leaf, remote, { '101489': 'Demo20270101', '101490': null })).toHaveProperty('101490', '268 Lý Thường Kiệt');
+    expect(remoteSpecAttributes(leaf, remote)).toEqual({});
+  });
 });
 
 describe('nextFieldSources (#497)', () => {

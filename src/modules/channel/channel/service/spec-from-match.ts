@@ -1,4 +1,4 @@
-import { ingestRemoteImage, sendJob } from '../../../core/index.ts';
+import { ingestRemoteImage, responsibleOrgOf, sendJob } from '../../../core/index.ts';
 import { withCompany } from '../../../../shared/db/client.ts';
 import { AppError } from '../../../../shared/errors/app-error.ts';
 import { logger } from '../../../../shared/logger.ts';
@@ -66,6 +66,9 @@ export async function runSpecFromMatch(port: ProductPort, job: SpecFromMatchJob)
     const fields = (await port.specFields?.()) ?? [];
     return { fields, mappings: fields.length ? await mappingsOf(shop.platform) : [] };
   });
+  // Tổ chức chịu trách nhiệm theo hồ sơ công ty, theo mã attribute của sàn: để biết sàn đang ghi khác thì giữ của sàn.
+  const org = adapter.responsibleFields ? await inCompany(() => responsibleOrgOf(shop.companyId)) : null;
+  const orgByCode = Object.fromEntries(Object.entries(adapter.responsibleFields ?? {}).map(([code, field]) => [code, org?.[field]]));
   const byProduct = new Map<string, ListingRow[]>();
   for (const r of rows) byProduct.set(r.externalProductId!, [...(byProduct.get(r.externalProductId!) ?? []), r]);
 
@@ -132,7 +135,7 @@ export async function runSpecFromMatch(port: ProductPort, job: SpecFromMatchJob)
           const category = await findCategory(shop.platform, externalCategoryId);
           const leaf: PlatformAttribute[] | null = category?.attributesFetchedAt ? await leafAttributesOf(shop.platform, externalCategoryId) : null;
           // Attribute có ánh xạ đã về thông số catalog (đọc lại qua `resolved`), không chép vào phần ghi đè.
-          const attributes = Object.fromEntries(Object.entries(remoteSpecAttributes(leaf, remote.attributes)).filter(([code]) => !reverse.mappedCodes.has(code)));
+          const attributes = Object.fromEntries(Object.entries(remoteSpecAttributes(leaf, remote.attributes, orgByCode)).filter(([code]) => !reverse.mappedCodes.has(code)));
           const product = specProductOf(await port.variants(undefined, { productIds: [productId] }));
           // Trục, giá trị theo gợi ý ghép (#448): mã của công ty, mặc định theo platform_kind, __custom nếu sàn nhận tên tự đặt.
           const { axisMap, valueMap } = suggestAxes({

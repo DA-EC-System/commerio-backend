@@ -64,6 +64,7 @@ registerAdapter(
     productCategory,
     productFields: { brand: 'brand', country_origin_hb: 'originCountry' },
     defaultBrand: 'No Brand',
+    responsibleFields: { org_name: 'name' },
   }),
 );
 afterAll(async () => {
@@ -124,6 +125,7 @@ beforeAll(async () => {
         { id: '22', label: 'Chống tràn' },
       ]),
       attr('capacity', 'text', []),
+      attr('org_name', 'text', [], { tier: 'company' }),
       attr('brand', 'select', [{ id: '1', label: 'No Brand' }], { tier: 'product' }),
       attr('color_family', 'select', [{ id: '31', label: 'Trắng' }], { kind: 'sales' }),
     ],
@@ -173,6 +175,13 @@ describe('runSpecFromMatch', () => {
       category_status: 'ok',
     });
     expect(await listingRow(id)).toEqual({ external_category_id: leaf, version: before });
+  });
+
+  it('tổ chức chịu trách nhiệm trên sàn khác hồ sơ công ty: giữ của sàn trong spec để lần cập nhật nội dung không đè mất', async () => {
+    const v = variant();
+    remote.set('item-org', { externalCategoryId: leaf, attributes: [{ code: 'org_name', values: [{ id: null, name: 'Hộ kinh doanh Sao Mai' }] }] });
+    await run([await listing(v.id, 'item-org')]);
+    expect(await specOf(v.productId)).toMatchObject({ attributes: { org_name: 'Hộ kinh doanh Sao Mai' }, field_sources: { org_name: 'match' } });
   });
 
   it('spec có sẵn: giữ nguyên, vẫn ghi external_category_id', async () => {
