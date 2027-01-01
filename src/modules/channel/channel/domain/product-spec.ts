@@ -164,18 +164,23 @@ export function resolveOption(attr: Pick<PlatformAttribute, 'options' | 'raw'>, 
  * của leaf (xuất xứ, thương hiệu ở catalog; trục ở `axis_map`). Lựa chọn đổi sang mã của leaf theo mã giá trị sàn trả rồi theo
  * nhãn (`resolveOption`; multiselect dạng chuỗi nối dấu phẩy thì tách); không khớp mà attribute cho tự nhập thì giữ nhãn, không thì bỏ. Ô nhập chữ, số, ngày lấy giá trị đầu.
  * Cascade, ảnh bỏ (người dùng chọn lại). Leaf chưa có attribute: rỗng.
+ * `org` là giá trị theo hồ sơ công ty của attribute `tier = 'company'` (tổ chức chịu trách nhiệm hàng hoá, #292). Sàn đang ghi
+ * khác thì giữ của sàn làm phần ghi đè: không giữ thì lần cập nhật nội dung sau gửi hồ sơ công ty lên, đè mất số liệu người bán
+ * đã khai trên sàn. Giống thì bỏ, để sau này đổi hồ sơ công ty vẫn theo.
  */
 export function remoteSpecAttributes(
   leaf: readonly PlatformAttribute[] | null,
   remote: readonly { code: string; values: readonly { id: string | null; name: string }[] }[],
+  org: Readonly<Record<string, string | null | undefined>> = {},
 ): Record<string, SpecAttributeValue> {
   const out: Record<string, SpecAttributeValue> = {};
   if (!leaf) return out;
   const byCode = new Map(remote.map((r) => [r.code, r.values]));
   for (const a of leaf) {
-    if (a.tier !== 'category' || a.kind !== 'property') continue;
+    if (a.tier === 'product' || a.kind !== 'property') continue;
     const values = byCode.get(a.code);
     if (!values?.length) continue;
+    if (a.tier === 'company' && (!(a.code in org) || values[0]!.name.trim() === (org[a.code] ?? '').trim())) continue;
     const known = (v: { id: string | null; name: string }) => (v.id !== null ? resolveOption(a, v.id) : null) ?? resolveOption(a, v.name);
     const pick = (v: { id: string | null; name: string }) => known(v) ?? (a.allowCustom && v.name.trim() ? v.name.trim() : null);
     if (a.input === 'select') {
