@@ -2,7 +2,7 @@
 
 <!-- Sinh tự động bởi `npm run db:docs`. Không sửa tay: sửa comment trong schema.ts (hoặc scripts/db/lib/schema-refs.ts) rồi chạy lại lệnh. -->
 
-Phiên bản **V164**, 11 bảng. Mục lục mọi schema và các bảng đã bỏ: [../SCHEMA.md](../SCHEMA.md).
+Phiên bản **V166**, 11 bảng. Mục lục mọi schema và các bảng đã bỏ: [../SCHEMA.md](../SCHEMA.md).
 
 **Không có ở đây:** RLS và policy (mọi bảng có `company_id` bật RLS với policy `company_isolation`, trừ ngoại lệ ở `test/integration/shared/rls-coverage.test.ts`), quyền của role `commerio_app`, hàm SQL, và mọi thứ tạo bằng SQL động. Xem `db/CLAUDE.md` mục Row-Level Security và các migration viết tay.
 
@@ -141,7 +141,6 @@ Trỏ vào bảng này:
 
 - `order.return_request_lines.order_line_id` (khoá ngoại)
 - `order.package_lines.order_line_id` (tham chiếu, không có khoá ngoại)
-- `finance.sales_invoice_lines.order_line_id` (tham chiếu, không có khoá ngoại)
 
 ## `order.orders`
 
@@ -224,9 +223,7 @@ Trỏ vào bảng này:
 - `finance.ledger_package_lines.order_id` (tham chiếu, không có khoá ngoại)
 - `finance.payment_links.order_id` (tham chiếu, không có khoá ngoại)
 - `finance.payment_transactions.order_id` (tham chiếu, không có khoá ngoại)
-- `finance.payment_vouchers.order_id` (tham chiếu, không có khoá ngoại)
 - `finance.receipts.order_id` (tham chiếu, không có khoá ngoại)
-- `finance.sales_invoices.order_id` (tham chiếu, không có khoá ngoại)
 - `finance.settlement_lines.order_id` (tham chiếu, không có khoá ngoại)
 - `finance.unmatched_receipts.assigned_order_id` (tham chiếu, không có khoá ngoại)
 - `channel.raw_orders.order_id` (tham chiếu, không có khoá ngoại)

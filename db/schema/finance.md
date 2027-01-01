@@ -2,7 +2,7 @@
 
 <!-- Sinh tự động bởi `npm run db:docs`. Không sửa tay: sửa comment trong schema.ts (hoặc scripts/db/lib/schema-refs.ts) rồi chạy lại lệnh. -->
 
-Phiên bản **V164**, 22 bảng. Mục lục mọi schema và các bảng đã bỏ: [../SCHEMA.md](../SCHEMA.md).
+Phiên bản **V166**, 19 bảng. Mục lục mọi schema và các bảng đã bỏ: [../SCHEMA.md](../SCHEMA.md).
 
 **Không có ở đây:** RLS và policy (mọi bảng có `company_id` bật RLS với policy `company_isolation`, trừ ngoại lệ ở `test/integration/shared/rls-coverage.test.ts`), quyền của role `commerio_app`, hàm SQL, và mọi thứ tạo bằng SQL động. Xem `db/CLAUDE.md` mục Row-Level Security và các migration viết tay.
 
@@ -160,7 +160,7 @@ Ràng buộc và index:
 
 ## `finance.ledger_entries`
 
-Sổ tiền, chỉ thêm (T1): mỗi khoản một dòng, số có dấu (vào dương, ra âm), cờ ước tính hay thực tế. Có quyết toán thì thêm dòng thực tế, cặp thực tế–ước tính ghi ở `ledger_replacements` (#231; cột `replaces_entry_id` cũ không ghi nữa); sai thì thêm dòng `adjustment`, không sửa dòng cũ. Mỗi dòng lưu bản cấu hình phí, thuế đã dùng. Khoản không gắn đơn (quảng cáo, chi vận hành) để trống đơn và kiện.
+Sổ tiền, chỉ thêm (T1): mỗi khoản một dòng, số có dấu (vào dương, ra âm), cờ ước tính hay thực tế. Có quyết toán thì thêm dòng thực tế, cặp thực tế–ước tính ghi ở `ledger_replacements` (#231); sai thì thêm dòng `adjustment`, không sửa dòng cũ. Mỗi dòng lưu bản cấu hình phí, thuế đã dùng. Khoản không gắn đơn (quảng cáo, chi vận hành) để trống đơn và kiện.
 
 Khai ở `src/modules/finance/finance/repository/schema.ts` · module con `finance` · theo công ty (`company_id`)
 
@@ -178,8 +178,6 @@ Cột:
 - `shop_id` uuid · null → `channel.shops.id` (tham chiếu, không có khoá ngoại)
 - `source_type` text · null
 - `source_id` uuid · null: đa hình: chứng từ nguồn theo cột loại nguồn của bảng
-- `replaces_entry_id` uuid · null → `finance.ledger_entries.id` (khoá ngoại)
-  **Đã bỏ:** Cặp thay ước tính đã chép sang `ledger_replacements` (#231), cột này không ghi nữa.
 - `config_version_id` uuid · null → `finance.config_versions.id` (tham chiếu, không có khoá ngoại)
 - `settlement_line_id` uuid · null → `finance.settlement_lines.id` (khoá ngoại)
 - `external_transaction_id` text · null: mã bên ngoài (sàn, cổng thanh toán)
@@ -197,17 +195,14 @@ Ràng buộc và index:
 - index (`shop_id`, `occurred_on`) `ledger_entries_shop_id_occurred_on_index`
 - index (`occurred_on`) `ledger_entries_occurred_on_index`
 - index (`source_type`, `source_id`) `ledger_entries_source_type_source_id_index`
-- unique index (`replaces_entry_id`) `ledger_entries_replaces_uq` where `replaces_entry_id is not null`
 - unique index (`company_id`, `shop_id`, `external_transaction_id`) `ledger_entries_external_txn_uq` where `external_transaction_id is not null`
 - check `ledger_entries_amount`: `amount <> 0`
-- check `ledger_entries_actual_replaces`: `replaces_entry_id is null or not is_estimate`
 - check `ledger_entries_adjustment_reason`: `kind <> 'adjustment' or reason is not null`
 - check `ledger_entries_shop_by_kind`: `(shop_id is not null or kind in ('opex', 'supplier_payment', 'supplier_refund', 'cod_collected')) and (shop_id is null or kind not in ('supplier_payment', 'supplier_refund', 'opex'))`
 
 Trỏ vào bảng này:
 
 - `finance.bank_matches.entry_id` (khoá ngoại)
-- `finance.ledger_entries.replaces_entry_id` (khoá ngoại)
 - `finance.ledger_replacements.actual_id, actual_is_estimate` (khoá ngoại viết tay)
 - `finance.ledger_replacements.estimate_id, estimate_is_estimate` (khoá ngoại viết tay)
 
@@ -245,7 +240,7 @@ Ràng buộc và index:
 
 ## `finance.ledger_replacements`
 
-Quan hệ thay giữa dòng thực tế và dòng ước tính (#231): một dòng thực tế thay tối đa một dòng ước tính và ngược lại. Ghi ở hai lúc: lần quyết toán nối dòng thực tế về dòng ước tính còn hiệu lực cùng đơn, cùng loại; ghi dòng ước tính mà đơn đã có dòng thực tế cùng loại chưa nối (sàn quyết toán trước khi app nhận sự kiện) thì nối luôn. Chỉ thêm (RLS, REVOKE UPDATE, DELETE ở migration `--custom`), thay cho cột `ledger_entries.replaces_entry_id` (cột cũ giữ làm lịch sử, không ghi nữa; dữ liệu cũ đã chép sang bảng này). Chiều cặp ép ở CSDL: khoá ngoại ghép (`actual_id`, `false`) và (`estimate_id`, `true`) tới (`id`, `is_estimate`) của sổ; hai cột cờ là hằng (CHECK), chỉ để làm vế khoá ngoại. Hai khoá ngoại ghép viết ở migration `--custom` `rls-lai-theo-sku-bang-noi`, không khai ở đây: drizzle-kit sinh khoá ngoại trước unique (`id`, `is_estimate`) mà nó trỏ tới nên migration sinh ra chạy lỗi.
+Quan hệ thay giữa dòng thực tế và dòng ước tính (#231): một dòng thực tế thay tối đa một dòng ước tính và ngược lại. Ghi ở hai lúc: lần quyết toán nối dòng thực tế về dòng ước tính còn hiệu lực cùng đơn, cùng loại; ghi dòng ước tính mà đơn đã có dòng thực tế cùng loại chưa nối (sàn quyết toán trước khi app nhận sự kiện) thì nối luôn. Chỉ thêm (RLS, REVOKE UPDATE, DELETE ở migration `--custom`). Chiều cặp ép ở CSDL: khoá ngoại ghép (`actual_id`, `false`) và (`estimate_id`, `true`) tới (`id`, `is_estimate`) của sổ; hai cột cờ là hằng (CHECK), chỉ để làm vế khoá ngoại. Hai khoá ngoại ghép viết ở migration `--custom` `rls-lai-theo-sku-bang-noi`, không khai ở đây: drizzle-kit sinh khoá ngoại trước unique (`id`, `is_estimate`) mà nó trỏ tới nên migration sinh ra chạy lỗi.
 
 Khai ở `src/modules/finance/finance/repository/schema.ts` · module con `finance` · theo công ty (`company_id`)
 
@@ -394,50 +389,6 @@ Trỏ vào bảng này:
 - `finance.receipts.payment_transaction_id` (tham chiếu, không có khoá ngoại)
 - `finance.unmatched_receipts.payment_transaction_id` (tham chiếu, không có khoá ngoại)
 
-## `finance.payment_vouchers`
-
-Phiếu chi: nháp → ghi sổ → (đảo). Trỏ tối đa một chứng từ gốc theo `purpose`. Chỉ phiếu đảo mang số âm.
-
-**Đã bỏ:** Gỡ ở #235: không còn code ghi, chưa drop. Xoá shop vẫn đếm dòng cũ (`shop-purge.ts`).
-
-Khai ở `src/modules/finance/finance/repository/schema.ts` · module con `finance` · theo công ty (`company_id`)
-
-Cột:
-
-- `id` uuid · khoá chính · mặc định `gen_random_uuid()`
-- `company_id` uuid · not null → `core.companies` (theo công ty)
-- `number` text · not null
-- `purpose` enum `finance.voucher_purpose` · not null: `supplier_payment` | `customer_refund` | `unmatched_refund`
-- `supplier_invoice_id` uuid · null → `finance.supplier_invoices.id` (khoá ngoại)
-- `order_id` uuid · null → `order.orders.id` (tham chiếu, không có khoá ngoại)
-- `unmatched_receipt_id` uuid · null → `finance.unmatched_receipts.id` (khoá ngoại)
-- `amount` numeric(18,2) · not null
-- `paid_on` date · not null
-- `note` text · null
-- `status` enum `finance.voucher_status` · not null · mặc định `'draft'`: `draft` | `posted` | `reversed`
-- `created_by` uuid · not null → `core.accounts` (người thao tác)
-- `posted_by` uuid · null → `core.accounts` (người thao tác)
-- `posted_at` timestamptz · null
-- `reversal_of_id` uuid · null → `finance.payment_vouchers.id` (khoá ngoại)
-- `reversal_reason` text · null
-- `created_at` timestamptz · not null · mặc định `now()`
-- `updated_at` timestamptz · not null · mặc định `now()`
-- `version` integer · not null · mặc định `1`
-
-Ràng buộc và index:
-
-- unique (`reversal_of_id`) `payment_vouchers_reversal_of_id_unique`
-- unique (`company_id`, `number`) `payment_vouchers_company_id_number_unique`
-- index (`order_id`) `payment_vouchers_order_id_index`
-- index (`unmatched_receipt_id`) `payment_vouchers_unmatched_receipt_id_index`
-- check `payment_vouchers_one_source`: `num_nonnulls(supplier_invoice_id, order_id, unmatched_receipt_id) <= 1`
-- check `payment_vouchers_amount_sign`: `amount <> 0 and (reversal_of_id is null) = (amount > 0)`
-- check `payment_vouchers_reversal_reason`: `(reversal_of_id is null) = (reversal_reason is null)`
-
-Trỏ vào bảng này:
-
-- `finance.payment_vouchers.reversal_of_id` (khoá ngoại)
-
 ## `finance.receipts`
 
 Phiếu thu, không có nháp. Chỉ phiếu đảo mang số âm.
@@ -478,67 +429,6 @@ Ràng buộc và index:
 Trỏ vào bảng này:
 
 - `finance.receipts.reversal_of_id` (khoá ngoại)
-
-## `finance.sales_invoice_lines`
-
-Dòng hoá đơn: chép từ dòng đơn; dòng của hoá đơn đảo mang số âm.
-
-**Đã bỏ:** Gỡ ở #235 cùng `sales_invoices`: không còn code ghi, chưa drop.
-
-Khai ở `src/modules/finance/finance/repository/schema.ts` · module con `finance` · theo công ty (`company_id`)
-
-Cột:
-
-- `id` uuid · khoá chính · mặc định `gen_random_uuid()`
-- `company_id` uuid · not null → `core.companies` (theo công ty)
-- `invoice_id` uuid · not null → `finance.sales_invoices.id` (khoá ngoại)
-- `order_line_id` uuid · not null → `order.order_lines.id` (tham chiếu, không có khoá ngoại)
-- `variant_id` uuid · not null → `product.product_variants.id` (tham chiếu, không có khoá ngoại)
-- `quantity` integer · not null
-- `unit_price` numeric(18,2) · not null
-- `created_at` timestamptz · not null · mặc định `now()`
-- `updated_at` timestamptz · not null · mặc định `now()`
-- `version` integer · not null · mặc định `1`
-
-Ràng buộc và index:
-
-- index (`invoice_id`) `sales_invoice_lines_invoice_id_index`
-
-## `finance.sales_invoices`
-
-Hoá đơn bán, tự sinh khi xuất kho. Một đơn tối đa một hoá đơn `posted` chưa bị đảo (plan chuẩn bị A7).
-
-**Đã bỏ:** Gỡ ở #235: không còn code ghi, chưa drop. Xoá shop vẫn đếm dòng cũ (`shop-purge.ts`).
-
-Khai ở `src/modules/finance/finance/repository/schema.ts` · module con `finance` · theo công ty (`company_id`)
-
-Cột:
-
-- `id` uuid · khoá chính · mặc định `gen_random_uuid()`
-- `company_id` uuid · not null → `core.companies` (theo công ty)
-- `number` text · not null
-- `order_id` uuid · not null → `order.orders.id` (tham chiếu, không có khoá ngoại)
-- `status` enum `finance.invoice_status` · not null · mặc định `'posted'`: `posted` | `reversed`
-- `issued_at` timestamptz · not null · mặc định `now()`
-- `total` numeric(18,2) · not null
-- `reversal_of_id` uuid · null → `finance.sales_invoices.id` (khoá ngoại)
-- `reversal_reason` text · null
-- `created_at` timestamptz · not null · mặc định `now()`
-- `updated_at` timestamptz · not null · mặc định `now()`
-- `version` integer · not null · mặc định `1`
-
-Ràng buộc và index:
-
-- unique (`reversal_of_id`) `sales_invoices_reversal_of_id_unique`
-- unique (`company_id`, `number`) `sales_invoices_company_id_number_unique`
-- index (`order_id`) `sales_invoices_order_id_index`
-- unique index (`order_id`) `sales_invoices_one_posted_per_order` where `reversal_of_id is null and status = 'posted'`
-- check `sales_invoices_reversal_reason`: `(reversal_of_id is null) = (reversal_reason is null)`
-
-Trỏ vào bảng này:
-
-- `finance.sales_invoice_lines.invoice_id` (khoá ngoại)
-- `finance.sales_invoices.reversal_of_id` (khoá ngoại)
 
 ## `finance.settlement_batches`
 
@@ -671,10 +561,6 @@ Ràng buộc và index:
 - index (`purchase_request_id`) `supplier_invoices_purchase_request_id_index`
 - check `supplier_invoices_amount`: `amount > 0`
 
-Trỏ vào bảng này:
-
-- `finance.payment_vouchers.supplier_invoice_id` (khoá ngoại)
-
 ## `finance.unmatched_receipts`
 
 Tiền về không gán được vào đơn (không có mã, lệch tiền, đơn đã huỷ); gán hoặc hoàn sau (UC-PF-07).
@@ -703,7 +589,6 @@ Ràng buộc và index:
 
 Trỏ vào bảng này:
 
-- `finance.payment_vouchers.unmatched_receipt_id` (khoá ngoại)
 - `finance.receipts.unmatched_receipt_id` (khoá ngoại)
 
 ## `finance.webhook_events`

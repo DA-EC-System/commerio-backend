@@ -7,9 +7,7 @@ import {
   ledgerEntries,
   ledgerPackageLines,
   orderSettlements,
-  paymentVouchers,
   receipts,
-  salesInvoices,
   settlementBatches,
   settlementStatements,
 } from './schema.ts';
@@ -31,8 +29,6 @@ export interface FinanceRowCounts {
 export async function countShopFinanceRows(shopId: string, orderIds: readonly string[]): Promise<FinanceRowCounts> {
   const db = getDb();
   const n = async (q: Promise<{ n: number }[]>) => (await q)[0]!.n;
-  const byOrders = async (table: typeof salesInvoices | typeof receipts | typeof paymentVouchers) =>
-    orderIds.length ? n(db.select({ n: count() }).from(table).where(inArray(table.orderId, [...orderIds]))) : 0;
   return {
     ledgerEntries: await n(
       db.select({ n: count() }).from(ledgerEntries).where(ofShop(ledgerEntries.shopId, ledgerEntries.orderId, shopId, orderIds)),
@@ -51,7 +47,7 @@ export async function countShopFinanceRows(shopId: string, orderIds: readonly st
         .from(orderSettlements)
         .where(and(ofShop(orderSettlements.shopId, orderSettlements.orderId, shopId, orderIds), ne(orderSettlements.status, 'none'))),
     ),
-    documents: (await byOrders(salesInvoices)) + (await byOrders(receipts)) + (await byOrders(paymentVouchers)),
+    documents: orderIds.length ? await n(db.select({ n: count() }).from(receipts).where(inArray(receipts.orderId, [...orderIds]))) : 0,
   };
 }
 

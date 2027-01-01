@@ -70,9 +70,9 @@ const groups: [keyof FinanceDataCounts, Seed][] = [
   [
     'documents',
     ({ companyId, orderId }) =>
-      db.query(`insert into finance.sales_invoices (company_id, number, order_id, total) values ($1, $2, $3, '100000')`, [
+      db.query(`insert into finance.receipts (company_id, number, order_id, source, amount) values ($1, $2, $3, 'cod', '100000')`, [
         companyId,
-        `HD-${randomUUID().slice(0, 8)}`,
+        `PT-${randomUUID().slice(0, 8)}`,
         orderId,
       ]),
   ],

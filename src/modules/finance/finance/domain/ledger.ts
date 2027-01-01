@@ -352,7 +352,7 @@ export interface NetPortion {
 
 /**
  * Dòng ước tính mà một dòng thực tế thay. Chỗ duy nhất đọc quan hệ thay khi chọn ngày giao: `replacesId` lấy từ bảng
- * nối `ledger_replacements` (#231; cột `replaces_entry_id` cũ không ghi nữa). Dòng ước tính chỉ bị thay theo nguồn
+ * nối `ledger_replacements` (#231). Dòng ước tính chỉ bị thay theo nguồn
  * (cùng kiện với dòng đã có cặp) không có cặp nên không phải đích của dòng thực tế nào.
  */
 export const replacedEstimateOf =

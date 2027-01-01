@@ -2,7 +2,7 @@
 
 <!-- Sinh tự động bởi `npm run db:docs`. Không sửa tay: sửa comment trong schema.ts (hoặc scripts/db/lib/schema-refs.ts) rồi chạy lại lệnh. -->
 
-Phiên bản **V164**, 25 bảng. Mục lục mọi schema và các bảng đã bỏ: [../SCHEMA.md](../SCHEMA.md).
+Phiên bản **V166**, 24 bảng. Mục lục mọi schema và các bảng đã bỏ: [../SCHEMA.md](../SCHEMA.md).
 
 **Không có ở đây:** RLS và policy (mọi bảng có `company_id` bật RLS với policy `company_isolation`, trừ ngoại lệ ở `test/integration/shared/rls-coverage.test.ts`), quyền của role `commerio_app`, hàm SQL, và mọi thứ tạo bằng SQL động. Xem `db/CLAUDE.md` mục Row-Level Security và các migration viết tay.
 
@@ -305,7 +305,6 @@ Trỏ vào bảng này:
 - `channel.shops.platform` (khoá ngoại viết tay)
 - `channel.spec_field_mappings.platform` (khoá ngoại viết tay)
 - `channel.spec_option_mappings.platform` (khoá ngoại viết tay)
-- `channel.webhook_events.platform` (khoá ngoại viết tay)
 - `channel.platform_category_group_maps.platform` (khoá ngoại viết tay)
 
 ## `channel.message_channels`
@@ -889,28 +888,3 @@ Ràng buộc và index:
 Trỏ vào bảng này:
 
 - `channel.conversation_tags.tag_id` (khoá ngoại)
-
-## `channel.webhook_events`
-
-Webhook sàn đã nhận, chống xử lý lặp theo `notification_id`.
-
-**Đã bỏ:** Không dùng: MVP không nhận push của sàn (#133, #135), kéo định kỳ là đường nhận đơn duy nhất. Xoá ở migration sau.
-
-Khai ở `src/modules/channel/channel/repository/schema.ts` · module con `channel` · theo công ty (`company_id`)
-
-Cột:
-
-- `id` bigint · khoá chính
-- `company_id` uuid · not null → `core.companies` (theo công ty)
-- `platform` text · not null → `channel.marketplaces.code` (khoá ngoại viết tay)
-- `notification_id` text · not null: mã bên ngoài (sàn, cổng thanh toán)
-- `event_type` text · not null
-- `payload` jsonb · not null
-- `received_at` timestamptz · not null · mặc định `now()`
-- `processed_at` timestamptz · null
-- `created_at` timestamptz · not null · mặc định `now()`
-
-Ràng buộc và index:
-
-- unique (`company_id`, `platform`, `notification_id`) `webhook_events_company_id_platform_notification_id_unique`
-- khoá ngoại viết tay (`platform`) → `channel.marketplaces` (`code`), ở `db/migrations/20261121115038_bang-san-fk.sql`

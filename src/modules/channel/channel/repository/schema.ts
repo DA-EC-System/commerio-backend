@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
-  bigint,
   boolean,
   check,
   date,
@@ -879,26 +878,6 @@ export const remoteSkus = channelSchema.table(
     check('remote_skus_quantity', sql`${t.quantity} >= 0`),
     check('remote_skus_price', sql`${t.price} >= 0`),
   ],
-);
-
-/**
- * Webhook sàn đã nhận, chống xử lý lặp theo `notification_id`.
- * @deprecated Không dùng: MVP không nhận push của sàn (#133, #135), kéo định kỳ là đường nhận đơn duy nhất. Xoá ở migration sau.
- */
-export const webhookEvents = channelSchema.table(
-  'webhook_events',
-  {
-    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
-    companyId: uuid('company_id').notNull(),
-    platform: text('platform').notNull(),
-    notificationId: text('notification_id').notNull(),
-    eventType: text('event_type').notNull(),
-    payload: jsonb('payload').notNull(),
-    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
-    processedAt: timestamp('processed_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [unique().on(t.companyId, t.platform, t.notificationId)],
 );
 
 /**

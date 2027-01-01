@@ -370,7 +370,7 @@ describe('GTGT đầu ra theo ngày giao (US-TI-13 dòng 3)', () => {
     };
     const est = await insert({ amount: '110000', is_estimate: true, occurred_on: '2026-10-28' });
     const act = await insert({ amount: '110000', is_estimate: false, occurred_on: '2026-11-02' });
-    // Quan hệ thay ở bảng nối `ledger_replacements` (#231; cột `replaces_entry_id` không còn đọc).
+    // Quan hệ thay ở bảng nối `ledger_replacements` (#231).
     await testPool().query('insert into finance.ledger_replacements (company_id, actual_id, estimate_id) values ($1, $2, $3)', [c.companyId, act, est]);
     const profit = await as(c.ceo.token).get(`/orders/${orderId}/profit`);
     expect(profit.status, JSON.stringify(profit.body)).toBe(200);

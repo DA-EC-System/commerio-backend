@@ -61,14 +61,17 @@ describe('sổ tiền', () => {
     ).rejects.toThrow(/permission denied/);
   });
 
-  it('dòng thực tế thay đúng một dòng ước tính; dòng thay không được là ước tính', async () => {
+  it('mỗi dòng thực tế thay một dòng ước tính, mỗi dòng ước tính chỉ bị thay một lần', async () => {
     const c = randomUUID();
-    const est = (await insertEntry(asOwner, c, {})).rows[0]!.id;
-    await expect(insertEntry(asOwner, c, { is_estimate: true, replaces_entry_id: est })).rejects.toThrow(
-      /"ledger_entries_actual_replaces"/,
-    );
-    await expect(insertEntry(asOwner, c, { is_estimate: false, replaces_entry_id: est })).resolves.toBeDefined();
-    await expect(insertEntry(asOwner, c, { is_estimate: false, replaces_entry_id: est })).rejects.toThrow(/ledger_entries_replaces_uq/);
+    const estimate = async () => (await insertEntry(asOwner, c, {})).rows[0]!.id;
+    const actual = async () => (await insertEntry(asOwner, c, { is_estimate: false })).rows[0]!.id;
+    const pair = (actualId: string, estimateId: string) =>
+      db().query('insert into finance.ledger_replacements (company_id, actual_id, estimate_id) values ($1, $2, $3)', [c, actualId, estimateId]);
+    const a1 = await actual();
+    const e1 = await estimate();
+    await expect(pair(a1, e1)).resolves.toBeDefined();
+    await expect(pair(a1, await estimate())).rejects.toThrow(/ledger_replacements_actual_uq/);
+    await expect(pair(await actual(), e1)).rejects.toThrow(/ledger_replacements_estimate_uq/);
   });
 
   it('khoản 0 đồng bị từ chối; dòng điều chỉnh bắt buộc lý do', async () => {

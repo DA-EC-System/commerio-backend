@@ -21,7 +21,6 @@ import { NEVER_SHOP, OFF_PLATFORM } from '../domain/ledger.ts';
 // Mọi bảng của module `finance` khai báo trong schema này.
 export const financeSchema = pgSchema('finance');
 
-export const invoiceStatus = financeSchema.enum('invoice_status', ['posted', 'reversed']);
 export const unmatchedReason = financeSchema.enum('unmatched_reason', [
   'no_payment_code',
   'amount_mismatch',
@@ -30,11 +29,6 @@ export const unmatchedReason = financeSchema.enum('unmatched_reason', [
 export const unmatchedStatus = financeSchema.enum('unmatched_status', ['open', 'assigned', 'refunded']);
 export const receiptSource = financeSchema.enum('receipt_source', ['gateway', 'cod', 'settlement', 'unmatched_assignment']);
 export const voucherStatus = financeSchema.enum('voucher_status', ['draft', 'posted', 'reversed']);
-export const voucherPurpose = financeSchema.enum('voucher_purpose', [
-  'supplier_payment',
-  'customer_refund',
-  'unmatched_refund',
-]);
 export const matchStatus = financeSchema.enum('match_status', ['matched', 'discrepancy', 'refund_tagged']);
 export const settlementLineKind = financeSchema.enum('settlement_line_kind', ['order', 'adjustment', 'reserve']);
 export const discrepancyReason = financeSchema.enum('discrepancy_reason', [
@@ -43,64 +37,11 @@ export const discrepancyReason = financeSchema.enum('discrepancy_reason', [
   'formula_mismatch',
 ]);
 
-// `order_id`, `order_line_id` (sales), `variant_id` (catalog), `payment_transaction_id` (payment), người lập (staff) là
+// `order_id` (sales), `variant_id` (catalog), `payment_transaction_id` (payment), người lập (staff) là
 // uuid thường, không khoá ngoại chéo schema (19-D1).
 //
 // Chứng từ đảo (19-D20, D14): dòng mới cùng bảng, `reversal_of_id` trỏ gốc (mỗi chứng từ đảo một lần), số tiền âm,
 // bắt buộc có lý do.
-
-/**
- * Hoá đơn bán, tự sinh khi xuất kho. Một đơn tối đa một hoá đơn `posted` chưa bị đảo (plan chuẩn bị A7).
- * @deprecated Gỡ ở #235: không còn code ghi, chưa drop. Xoá shop vẫn đếm dòng cũ (`shop-purge.ts`).
- */
-export const salesInvoices = financeSchema.table(
-  'sales_invoices',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    companyId: uuid('company_id').notNull(),
-    number: text('number').notNull(),
-    orderId: uuid('order_id').notNull(),
-    status: invoiceStatus('status').notNull().default('posted'),
-    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
-    total: money('total').notNull(),
-    reversalOfId: uuid('reversal_of_id')
-      .unique()
-      .references((): AnyPgColumn => salesInvoices.id),
-    reversalReason: text('reversal_reason'),
-    ...timestamps,
-    ...version,
-  },
-  (t) => [
-    unique().on(t.companyId, t.number),
-    index().on(t.orderId),
-    uniqueIndex('sales_invoices_one_posted_per_order')
-      .on(t.orderId)
-      .where(sql`${t.reversalOfId} is null and ${t.status} = 'posted'`),
-    check('sales_invoices_reversal_reason', sql`(${t.reversalOfId} is null) = (${t.reversalReason} is null)`),
-  ],
-);
-
-/**
- * Dòng hoá đơn: chép từ dòng đơn; dòng của hoá đơn đảo mang số âm.
- * @deprecated Gỡ ở #235 cùng `sales_invoices`: không còn code ghi, chưa drop.
- */
-export const salesInvoiceLines = financeSchema.table(
-  'sales_invoice_lines',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    companyId: uuid('company_id').notNull(),
-    invoiceId: uuid('invoice_id')
-      .notNull()
-      .references(() => salesInvoices.id),
-    orderLineId: uuid('order_line_id').notNull(),
-    variantId: uuid('variant_id').notNull(),
-    quantity: integer('quantity').notNull(),
-    unitPrice: money('unit_price').notNull(),
-    ...timestamps,
-    ...version,
-  },
-  (t) => [index().on(t.invoiceId)],
-);
 
 /** Tiền về không gán được vào đơn (không có mã, lệch tiền, đơn đã huỷ); gán hoặc hoàn sau (UC-PF-07). */
 export const unmatchedReceipts = financeSchema.table(
@@ -152,44 +93,6 @@ export const receipts = financeSchema.table(
     check('receipts_amount_sign', sql`${t.amount} <> 0 and (${t.reversalOfId} is null) = (${t.amount} > 0)`),
     check('receipts_reversal_reason', sql`(${t.reversalOfId} is null) = (${t.reversalReason} is null)`),
     check('receipts_not_draft', sql`${t.status} <> 'draft'`),
-  ],
-);
-
-/**
- * Phiếu chi: nháp → ghi sổ → (đảo). Trỏ tối đa một chứng từ gốc theo `purpose`. Chỉ phiếu đảo mang số âm.
- * @deprecated Gỡ ở #235: không còn code ghi, chưa drop. Xoá shop vẫn đếm dòng cũ (`shop-purge.ts`).
- */
-export const paymentVouchers = financeSchema.table(
-  'payment_vouchers',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    companyId: uuid('company_id').notNull(),
-    number: text('number').notNull(),
-    purpose: voucherPurpose('purpose').notNull(),
-    supplierInvoiceId: uuid('supplier_invoice_id').references(() => supplierInvoices.id),
-    orderId: uuid('order_id'),
-    unmatchedReceiptId: uuid('unmatched_receipt_id').references(() => unmatchedReceipts.id),
-    amount: money('amount').notNull(),
-    paidOn: date('paid_on').notNull(),
-    note: text('note'),
-    status: voucherStatus('status').notNull().default('draft'),
-    createdBy: uuid('created_by').notNull(),
-    postedBy: uuid('posted_by'),
-    postedAt: timestamp('posted_at', { withTimezone: true }),
-    reversalOfId: uuid('reversal_of_id')
-      .unique()
-      .references((): AnyPgColumn => paymentVouchers.id),
-    reversalReason: text('reversal_reason'),
-    ...timestamps,
-    ...version,
-  },
-  (t) => [
-    unique().on(t.companyId, t.number),
-    index().on(t.orderId),
-    index().on(t.unmatchedReceiptId),
-    check('payment_vouchers_one_source', sql`num_nonnulls(${t.supplierInvoiceId}, ${t.orderId}, ${t.unmatchedReceiptId}) <= 1`),
-    check('payment_vouchers_amount_sign', sql`${t.amount} <> 0 and (${t.reversalOfId} is null) = (${t.amount} > 0)`),
-    check('payment_vouchers_reversal_reason', sql`(${t.reversalOfId} is null) = (${t.reversalReason} is null)`),
   ],
 );
 
@@ -340,7 +243,7 @@ export const ledgerKind = financeSchema.enum('ledger_kind', [
 
 /**
  * Sổ tiền, chỉ thêm (T1): mỗi khoản một dòng, số có dấu (vào dương, ra âm), cờ ước tính hay thực tế. Có quyết toán
- * thì thêm dòng thực tế, cặp thực tế–ước tính ghi ở `ledger_replacements` (#231; cột `replaces_entry_id` cũ không ghi nữa); sai thì thêm dòng `adjustment`, không sửa dòng cũ.
+ * thì thêm dòng thực tế, cặp thực tế–ước tính ghi ở `ledger_replacements` (#231); sai thì thêm dòng `adjustment`, không sửa dòng cũ.
  * Mỗi dòng lưu bản cấu hình phí, thuế đã dùng. Khoản không gắn đơn (quảng cáo, chi vận hành) để trống đơn và kiện.
  */
 export const ledgerEntries = financeSchema.table(
@@ -358,8 +261,6 @@ export const ledgerEntries = financeSchema.table(
     shopId: uuid('shop_id'),
     sourceType: text('source_type'),
     sourceId: uuid('source_id'),
-    /** @deprecated Cặp thay ước tính đã chép sang `ledger_replacements` (#231), cột này không ghi nữa. */
-    replacesEntryId: uuid('replaces_entry_id').references((): AnyPgColumn => ledgerEntries.id),
     configVersionId: uuid('config_version_id'),
     settlementLineId: uuid('settlement_line_id').references(() => settlementLines.id),
     /** Mã giao dịch của sàn trên dòng thực tế; kéo lại cùng kỳ không ghi trùng (#117). */
@@ -378,13 +279,11 @@ export const ledgerEntries = financeSchema.table(
     index().on(t.sourceType, t.sourceId),
     // Đích của khoá ngoại ghép ở `ledger_replacements`: ép chiều cặp (thực tế, ước tính) ở CSDL (#231).
     unique('ledger_entries_id_estimate_uq').on(t.id, t.isEstimate),
-    uniqueIndex('ledger_entries_replaces_uq').on(t.replacesEntryId).where(sql`${t.replacesEntryId} is not null`),
     // Khoá chống trùng (gian hàng, mã giao dịch sàn) (25 §10.3, #250): mã giao dịch chỉ duy nhất trong một gian hàng
     uniqueIndex('ledger_entries_external_txn_uq')
       .on(t.companyId, t.shopId, t.externalTransactionId)
       .where(sql`${t.externalTransactionId} is not null`),
     check('ledger_entries_amount', sql`${t.amount} <> 0`),
-    check('ledger_entries_actual_replaces', sql`${t.replacesEntryId} is null or not ${t.isEstimate}`),
     check('ledger_entries_adjustment_reason', sql`${t.kind} <> 'adjustment' or ${t.reason} is not null`),
     // Khoản của sàn gắn gian hàng; trả NCC, NCC hoàn tiền, chi vận hành không gắn (Documents/25 §10.1, `LEDGER_KIND_SCOPE`).
     check(
@@ -398,8 +297,7 @@ export const ledgerEntries = financeSchema.table(
  * Quan hệ thay giữa dòng thực tế và dòng ước tính (#231): một dòng thực tế thay tối đa một dòng ước tính và ngược lại.
  * Ghi ở hai lúc: lần quyết toán nối dòng thực tế về dòng ước tính còn hiệu lực cùng đơn, cùng loại; ghi dòng ước tính
  * mà đơn đã có dòng thực tế cùng loại chưa nối (sàn quyết toán trước khi app nhận sự kiện) thì nối luôn. Chỉ thêm (RLS,
- * REVOKE UPDATE, DELETE ở migration `--custom`), thay cho cột `ledger_entries.replaces_entry_id` (cột cũ giữ làm lịch
- * sử, không ghi nữa; dữ liệu cũ đã chép sang bảng này). Chiều cặp ép ở CSDL: khoá ngoại ghép (`actual_id`, `false`)
+ * REVOKE UPDATE, DELETE ở migration `--custom`). Chiều cặp ép ở CSDL: khoá ngoại ghép (`actual_id`, `false`)
  * và (`estimate_id`, `true`) tới (`id`, `is_estimate`) của sổ; hai cột cờ là hằng (CHECK), chỉ để làm vế khoá ngoại.
  * Hai khoá ngoại ghép viết ở migration `--custom` `rls-lai-theo-sku-bang-noi`, không khai ở đây: drizzle-kit sinh khoá
  * ngoại trước unique (`id`, `is_estimate`) mà nó trỏ tới nên migration sinh ra chạy lỗi.

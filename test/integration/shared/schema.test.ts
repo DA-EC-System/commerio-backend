@@ -79,10 +79,7 @@ const EXPECTED_TABLES: Record<string, readonly string[]> = {
     'order_settlements',
     'payment_links',
     'payment_transactions',
-    'payment_vouchers',
     'receipts',
-    'sales_invoice_lines',
-    'sales_invoices',
     'settlement_batches',
     'settlement_lines',
     'settlement_statements',
@@ -115,7 +112,6 @@ const EXPECTED_TABLES: Record<string, readonly string[]> = {
     'spec_field_mappings',
     'spec_option_mappings',
     'tags',
-    'webhook_events',
   ],
   insight: [
     'document_chunks',
