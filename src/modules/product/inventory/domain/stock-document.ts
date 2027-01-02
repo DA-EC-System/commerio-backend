@@ -13,7 +13,8 @@ export type DocType = (typeof DOC_TYPES)[number];
 export const DOC_STATUSES = ['draft', 'pending', 'posted', 'rejected', 'cancelled'] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
 export const DOC_ACTIONS = ['submit', 'approve', 'reject', 'post', 'cancel'] as const;
-export type DocAction = (typeof DOC_ACTIONS)[number];
+/** `confirm` có route riêng (cần cả hai quyền lập và duyệt), không đi qua `/:action`. */
+export type DocAction = (typeof DOC_ACTIONS)[number] | 'confirm';
 
 /** Tiền tố số phiếu (Documents/21 V32, như mock FE). */
 export const DOC_PREFIX: Record<DocType, string> = {
@@ -63,6 +64,18 @@ export const adjustmentMachine = defineMachine<DocStatus, DocAction, DocRecord>(
     needsSecondPerson: true,
     allowSelfApproval: true,
     needsReason: true,
+  },
+  // Kiểm kê đầu kỳ: người lập cũng là người duyệt nên luôn là tự duyệt; chỉ CEO hoặc công ty một người qua được. Quyền
+  // lập phiếu kiểm ở route, loại phiếu kiểm ở `actOnDocument` (Thành chốt 02/01/2027)
+  {
+    from: 'draft',
+    to: 'posted',
+    action: 'confirm',
+    label: 'Xác nhận tồn đầu kỳ',
+    permission: APPROVE,
+    needsSecondPerson: true,
+    allowSelfApproval: true,
+    guard: (r) => (r.lineCount ? null : 'empty_document'),
   },
   { from: 'draft', to: 'cancelled', action: 'cancel', label: 'Huỷ phiếu', permission: MANAGE },
 ]);

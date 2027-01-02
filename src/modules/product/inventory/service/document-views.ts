@@ -6,6 +6,7 @@ import { decreaseOf, type DocType, type ManualDocType, needsDecision } from '../
 import { isOpeningCostMissing } from '../domain/opening-cost.ts';
 import { toDong } from '../domain/stock.ts';
 import { type DocLineRow, type DocRow, docRefsOf, docsFromDocs, linesOfDocs } from '../repository/documents.ts';
+import { reorderRulesOf } from './stock.ts';
 import { namesOf, type Viewer } from './views.ts';
 
 export const DOC_ENTITY = 'stock_documents';
@@ -115,6 +116,7 @@ export async function detail(row: DocRow, viewer: Pick<Viewer, 'canCost' | 'plat
   const lines = (await linesOfDocs([row.id])).get(row.id) ?? [];
   const remote = row.kind === 'stocktake' ? await platformStockOf(row, lines.map((l) => l.variantId), viewer) : null;
   const variants = new Map((await getVariants(lines.map((l) => l.variantId))).map((v) => [v.id, v]));
+  const rules = row.isOpening ? await reorderRulesOf(lines.map((l) => l.variantId)) : null;
   const pending = row.status === 'pending' && row.area === 'on_hand' && row.kind !== 'return_inspection';
   const followUps: DocRef[] = [
     ...(await docsFromDocs([row.id])).map((d) => ({ type: 'stock_document' as const, id: d.id, number: d.number })),
@@ -137,6 +139,8 @@ export async function detail(row: DocRow, viewer: Pick<Viewer, 'canCost' | 'plat
           platformStock: remote?.get(l.variantId) ?? null,
           countSource: l.countSource,
         }),
+        // Ngưỡng tồn đang đặt của SKU, để đặt luôn lúc đếm đầu kỳ; không thuộc phiếu
+        ...(rules && { minQty: rules.get(l.variantId)!.minQty, reorderVersion: rules.get(l.variantId)!.version }),
         ...(row.kind === 'return_inspection' && {
           expected: l.expectedQty ?? 0,
           resell: l.resellQty ?? 0,

@@ -7,7 +7,7 @@ import type { VariantSummary } from '../../catalog/index.ts';
 import { getVariants } from '../../catalog/index.ts';
 import { areaOf, documentKind } from '../domain/moves.ts';
 import { toDong } from '../domain/stock.ts';
-import { allLevels, findLevel, latestMoves, levelsOf, lockLevel, type MoveRow, setMinQty } from '../repository/levels.ts';
+import { allLevels, findLevel, latestMoves, levelsOf, type LockedLevel, lockLevel, type MoveRow, setMinQty } from '../repository/levels.ts';
 import { documentHeads } from '../repository/move-sources.ts';
 import { recheckThresholds } from './thresholds.ts';
 import { lockedOf } from './port.ts';
@@ -217,7 +217,21 @@ export async function applyReorderRule(
   /** `label`: nhãn nhật ký "<tên SP> · <SKU>" bên gọi đã có (#352), không đọc lại mỗi dòng. */
   input: { minQty: number | null; version: number; label: string },
 ): Promise<'unchanged' | 'updated' | 'stale'> {
-  const level = await lockLevel(variantId);
+  const result = await writeReorderRule(actor, await lockLevel(variantId), input);
+  if (result === 'updated') await recheckThresholds([variantId]);
+  return result;
+}
+
+/**
+ * Ghi ngưỡng lên dòng tồn đã khoá, kèm nhật ký. Không xét lại cảnh báo: bên gọi gọi `recheckThresholds` khi tồn đã là số
+ * cuối (kiểm kê đầu kỳ đặt ngưỡng rồi mới ghi sổ, xét ngay thì báo oan vì tồn còn 0).
+ */
+export async function writeReorderRule(
+  actor: { companyId: string; accountId: string },
+  level: LockedLevel,
+  input: { minQty: number | null; version: number; label: string },
+): Promise<'unchanged' | 'updated' | 'stale'> {
+  const variantId = level.variantId;
   if ((level.created ? 0 : level.version) !== input.version) return 'stale';
   if (level.minQty === input.minQty) return 'unchanged';
   await setMinQty(variantId, input.minQty);
@@ -231,6 +245,5 @@ export async function applyReorderRule(
     before: level.minQty === null ? null : { minQty: level.minQty },
     after: input.minQty === null ? null : { minQty: input.minQty },
   });
-  await recheckThresholds([variantId]);
   return 'updated';
 }

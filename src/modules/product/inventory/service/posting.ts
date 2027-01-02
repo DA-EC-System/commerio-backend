@@ -4,7 +4,7 @@
 import { publishEvent } from '../../../core/index.ts';
 import { getVariants, restoreArchivedBySystem } from '../../catalog/index.ts';
 import { availableQty, breaksInvariant, weightedAvgCost, worsens } from '../domain/stock.ts';
-import { companyOfTransaction, insertMoves, type LevelRow, lockLevel, type NewMove, saveLevel } from '../repository/levels.ts';
+import { companyOfTransaction, insertMoves, type LevelRow, lockLevel, type LockedLevel, type NewMove, saveLevel } from '../repository/levels.ts';
 import type { stockSourceType } from '../repository/schema.ts';
 import { lockedOf } from './locked.ts';
 import { recheckThresholds } from './thresholds.ts';
@@ -55,11 +55,11 @@ export async function assertOwnVariants(variantIds: readonly string[]): Promise<
  * Khoá dòng tồn của các biến thể theo `variantId` tăng dần (Q8), tạo dòng 0 khi chưa có. Chỉ nhận biến thể thuộc công ty
  * (`getVariants`, A17); id lạ là lỗi lập trình của bên gọi. Gọi lại trong cùng giao dịch không tốn khoá thêm.
  */
-export async function lockLevels(variantIds: readonly string[]): Promise<Map<string, LevelRow>> {
+export async function lockLevels(variantIds: readonly string[]): Promise<Map<string, LockedLevel>> {
   const ids = [...new Set(variantIds)].sort();
   if (!ids.length) return new Map();
   await assertOwnVariants(ids);
-  const levels = new Map<string, LevelRow>();
+  const levels = new Map<string, LockedLevel>();
   for (const id of ids) levels.set(id, await lockLevel(id));
   return levels;
 }

@@ -20,6 +20,9 @@ export interface LevelRow {
   version: number;
 }
 
+/** Dòng tồn vừa khoá; `created`: do chính giao dịch này tạo, nên với bên ngoài vẫn là chưa có (`version` 0). */
+export type LockedLevel = LevelRow & { created: boolean };
+
 const levelCols = {
   variantId: stockLevels.variantId,
   onHand: stockLevels.onHand,
@@ -36,7 +39,7 @@ const levelCols = {
  * Khoá dòng tồn của một biến thể, tạo dòng 0 nếu chưa có (chỉ với id đã kiểm qua `getVariants`, A17). `created`: dòng
  * do chính giao dịch này tạo; biết được sau khi khoá nên không lệch khi hai giao dịch cùng tạo.
  */
-export async function lockLevel(variantId: string): Promise<LevelRow & { created: boolean }> {
+export async function lockLevel(variantId: string): Promise<LockedLevel> {
   const companyId = companyOfTransaction();
   const inserted = await getDb()
     .insert(stockLevels)

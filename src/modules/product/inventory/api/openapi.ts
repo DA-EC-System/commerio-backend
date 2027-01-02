@@ -4,6 +4,7 @@ import { problemResponse } from '../../../../shared/http/openapi.ts';
 import {
   DocActionBody,
   DocActionParams,
+  DocConfirmBody,
   DocCreateBody,
   DocDecideBody,
   DocListQuery,
@@ -105,6 +106,20 @@ export function registerInventoryOpenApi(registry: OpenAPIRegistry): void {
       ...invalid,
       ...missing('phiếu kho'),
       ...conflict('`decision_made`; `invalid_transition` khi phiếu không cần chọn; `version_conflict`'),
+    },
+  });
+  path({
+    method: 'post',
+    path: '/documents/:id/confirm',
+    summary: 'Xác nhận tồn đầu kỳ: ghi sổ thẳng phiếu kiểm kê đầu kỳ đang nháp, kèm ngưỡng tồn',
+    description:
+      'Cần `inventory.receipt.create` và `inventory.document.approve`, và được tự duyệt (CEO hoặc công ty một người). Người gọi là người lập và người duyệt, lịch sử ghi `selfApproved`. Một giao dịch: lỗi thì phiếu còn nguyên nháp.',
+    request: { params: DocParams, body: body(DocConfirmBody) },
+    responses: {
+      200: json('Phiếu đã ghi sổ', StockDoc),
+      422: problemResponse('`validation_failed`: `errors["lines.<i>.counted"]`, `["lines.<i>.unitCost"]`, `["thresholds.<i>.variantId"]`'),
+      ...missing('phiếu kho'),
+      ...conflict('`version_conflict`, `invalid_transition` kèm `current`; `second_person_required`; `not_opening_stocktake`; `empty_document`'),
     },
   });
   path({
